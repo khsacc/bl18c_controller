@@ -2616,6 +2616,22 @@ class ExperimentalSchedulerWindow(QMainWindow):
                     f"Could not save the printable run log to:\n{pdf_path}\n\n{exc}",
                 )
 
+            # Render only after QThread.finished and the existing UI cleanup.
+            # Export failures cannot alter the sequence result or shutter state.
+            notebook = getattr(runner, "notebook", None)
+            if notebook is not None:
+                from ..logbook import save_reports
+                if not notebook.ended:
+                    from ..logbook import stamp
+                    notebook.ended = stamp()
+                    notebook.outcome = "Sequence failed before execution"
+                for report_path, error in save_reports(notebook, log_dir):
+                    _log.error("Could not save experiment report %s: %s", report_path, error)
+                    QMessageBox.warning(
+                        self, "Experiment PDF could not be saved",
+                        f"Could not save the experiment report to:\n{report_path}\n\n{error}",
+                    )
+
     @pyqtSlot(bool)
     def _on_shutter_restore_available(self, initial_inserted: bool) -> None:
         position = "In (X-rays blocked)" if initial_inserted else "Out (beam at sample)"

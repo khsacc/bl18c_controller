@@ -811,23 +811,27 @@ class SchedulerWindowValidationWiringTests(unittest.TestCase):
             window._on_run()
 
     def test_runner_finish_saves_printable_log_in_run_directory(self):
+        from apps.exp_scheduler.logbook import Notebook
         window = self._window()
         window._timeline.show_run_plan(build_run_plan([WaitAction(duration_s=0)]))
         window._timeline.record_step_started(0, "2026-10-21 10:00:00")
         with tempfile.TemporaryDirectory() as directory:
             log_dir = Path(directory) / "test_run" / "log"
             log_dir.mkdir(parents=True)
-            window._finishing_runner = types.SimpleNamespace(log_dir=log_dir, run_name="test_run")
+            window._finishing_runner = types.SimpleNamespace(log_dir=log_dir, run_name="test_run", notebook=Notebook("test_run"))
             with unittest.mock.patch.object(window._monitor_panel, "run_finished"), \
                     unittest.mock.patch.object(window, "_do_restore"):
                 window._on_runner_finished()
             self.assertTrue((log_dir / "test_run_run_log.pdf").read_bytes().startswith(b"%PDF-"))
+            self.assertTrue((log_dir / "test_run_logbook.pdf").read_bytes().startswith(b"%PDF-"))
+            self.assertTrue((log_dir / "test_run_conditions.pdf").read_bytes().startswith(b"%PDF-"))
             self.assertIsNone(window._finishing_runner)
 
     def test_pdf_failure_does_not_skip_post_run_cleanup(self):
+        from apps.exp_scheduler.logbook import Notebook
         window = self._window()
         with tempfile.TemporaryDirectory() as directory:
-            window._finishing_runner = types.SimpleNamespace(log_dir=Path(directory), run_name="test_run")
+            window._finishing_runner = types.SimpleNamespace(log_dir=Path(directory), run_name="test_run", notebook=Notebook("test_run"))
             with unittest.mock.patch.object(window._monitor_panel, "run_finished") as monitor_done, \
                     unittest.mock.patch.object(window, "_do_restore") as restore, \
                     unittest.mock.patch.object(window._timeline, "save_run_log_pdf",
@@ -835,6 +839,8 @@ class SchedulerWindowValidationWiringTests(unittest.TestCase):
                     unittest.mock.patch("apps.exp_scheduler.ui.scheduler_window.QMessageBox.warning") as warning, \
                     unittest.mock.patch.object(scheduler_window._log, "exception"):
                 window._on_runner_finished()
+            self.assertTrue((Path(directory) / "test_run_logbook.pdf").is_file())
+            self.assertTrue((Path(directory) / "test_run_conditions.pdf").is_file())
         monitor_done.assert_called_once()
         restore.assert_called_once()
         warning.assert_called_once()

@@ -34,6 +34,8 @@ from .actions import (
     ForLoopAction,
 )
 from .device_context import DeviceContext
+from .logbook import Notebook, stamp
+from .ruby_master import _fit_peak as _notebook_peak_details
 from .run_files import normalise_run_name, ruby_filename_label, run_filename
 from .log_manager import PHOTO_SUBDIR, SPECTRUM_SUBDIR, XRD_SUBDIR, RunLogger
 from .nearby_search import build_search_axes, effective_search_action, search_positions
@@ -435,6 +437,55 @@ class SequenceRunner(QThread):
 
         # File logger — auto-started in run() and stopped in the finally block.
         self._logger = RunLogger(ctx, on_ops_line=self.ops_logged.emit)
+        # Frozen on the GUI thread; never read mutable GUI-owned settings in reports.
+        self.notebook = Notebook(self.run_name, scheduler_settings.canonical_settings_dict(
+            self._global_limits, self._global_xrd, self._global_follow,
+            self._global_camera, self._global_spectrum, self._global_positions,
+            self._global_shutter,
+        ))
+        try:
+            presets = load_stage_settings()
+        except OSError:
+            presets = {}
+        positions = self._global_positions
+        self.notebook.settings["microscope_presets"] = {"ch6": presets.get("ch6"), "ch7": presets.get("ch7")}
+        self.notebook.positions = {
+            "ch9_in": positions.ch9_in if positions is not None else presets.get("det_in", "n/a"),
+            "ch8": positions.ch8_in if positions is not None else presets.get("ch8_in", "n/a"),
+            "ch6": presets.get("ch6", "n/a"), "ch7": presets.get("ch7", "n/a"),
+        }
+        poni = ctx.poni_state
+        if self._global_xrd.instant1d_enabled and getattr(poni, "correct_diamond_thickness", False):
+            self.notebook.diamond_mm = poni.diamond_thickness_mm
+        self.notebook.settings["detector_calibration"] = {
+            "poni_file": str(getattr(poni, "poni_path", "") or ""),
+            "diamond_correction_enabled": bool(getattr(poni, "correct_diamond_thickness", False)),
+            "diamond_thickness_mm": getattr(poni, "diamond_thickness_mm", None),
+        }
+
+    def _note(self, kind: str, **values) -> None:
+        try:
+            self.notebook.record(self._current_step_idx, kind, **values)
+        except Exception:
+            # Reporting is secondary to acquisition and safety/cleanup.
+            pass
+
+    def _note_photo(self, path: Path) -> None:
+        try:
+            self._note("photo", file=str(path), image=path.read_bytes())
+        except OSError:
+            self._note("photo", file=str(path))
+
+    def _note_cache(self) -> dict:
+        values = {}
+        for name in ("pace5000", "lakeshore"):
+            try:
+                backend = getattr(self._ctx, name)
+                cached = backend.get_cached_readings() if backend is not None else {}
+                values[name] = dict(cached) if cached.get("connected") else {}
+            except Exception:
+                values[name] = {}
+        return values
 
     # ------------------------------------------------------------------ public
 
@@ -554,6 +605,10 @@ class SequenceRunner(QThread):
         self._shutter_confirmed_in = False
         self._ring_fault_detected = False
         self._last_requested_temperature_setpoint_k = None
+        self.notebook.started = stamp()
+        self.notebook.steps.clear()
+        self.notebook.ended = ""
+        self.notebook.outcome = ""
         self._run_log_pressures.clear()
         self._ruby_offsets.clear()
         self._xrd_dark_cache.clear()
@@ -779,6 +834,7 @@ class SequenceRunner(QThread):
             )
         current = self._read_ring_current_ma(phase)
         self._logger.log_ops(f"[RING] {phase} XRD: Current {current:g} mA")
+        self._note("ring", phase=phase, status=status, current=current)
         if current < RING_CURRENT_MIN_MA:
             self._ring_fault_detected = True
             raise RunnerError(
@@ -887,6 +943,13 @@ class SequenceRunner(QThread):
 
     def _log_final_outcome(self) -> None:
         """Write the final result row to conditions.csv before closing files."""
+        self.notebook.ended = stamp()
+        self.notebook.outcome = ("Sequence failed" if self._had_error else
+                                 "Sequence stopped: " + (self._stop_reason or "Stopped by operator")
+                                 if self._stop_event.is_set() else "Sequence completed")
+        if self._had_error and self._last_diagnostic is not None:
+            self.notebook.outcome += ": " + self._last_diagnostic.message
+
         if self._had_error:
             self._logger.log_ops("[SEQ:ABORT] Sequence aborted due to error")
         elif self._stop_event.is_set():
@@ -913,6 +976,7 @@ class SequenceRunner(QThread):
             idx = step.index
             self._flat_index = idx + 1
             self._current_step_idx = idx
+            self.notebook.begin(idx, action.to_dict(), step.variables)
             description = step.describe()
             self.step_started_at.emit(idx, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
             self.step_started.emit(idx, description)
@@ -964,6 +1028,8 @@ class SequenceRunner(QThread):
                 self.error_occurred.emit(idx, str(exc))
                 raise _StopRequested()
             finally:
+                self.notebook.finish(idx, "failed" if self._had_error else
+                                     "stopped" if self._stop_event.is_set() else "completed")
                 if not finished_at_emitted:
                     self.step_finished_at.emit(idx, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
             elapsed = time.monotonic() - t0
@@ -1007,6 +1073,7 @@ class SequenceRunner(QThread):
                 message = action.message.format(**var_context)
             except (KeyError, IndexError, ValueError):
                 message = action.message
+            self._note("message", message=message)
             self.progress_updated.emit(f"[LOG] {message}")
             self._logger.log_science("user_log", step_index=idx, note=message)
 
@@ -1556,11 +1623,15 @@ class SequenceRunner(QThread):
                 f"Pressure target verified → {pressure} {action.unit} ({actual_mpa:.3f} MPa)"
             )
 
+        old_pressure = self._note_cache()["pace5000"].get("target_pressure_mpa")
         backend.set_pressure_with_ramp(
             pressure_mpa, rate_mpa_per_min,
             on_slew_send=_on_slew_send, on_slew_verified=_on_slew_verified,
             on_target_send=_on_target_send, on_target_verified=_on_target_verified,
         )
+        self._note("pressure_set", old=old_pressure, value=pressure_mpa,
+                   rate=(-rate_mpa_per_min if old_pressure is not None and pressure_mpa < old_pressure
+                         else rate_mpa_per_min))
 
     def _do_wait_pressure(
         self, action: WaitPressureAction, step_index: int,
@@ -1605,6 +1676,7 @@ class SequenceRunner(QThread):
         if result is None:
             raise _StopRequested()
 
+        self._note("pressure_reached", value=result)
         self._logger.log_ops(f"[PACE5000] pressure reached: {result:.4f} MPa")
         self._logger.log_science(
             "pressure_reached", step_index=step_index,
@@ -1649,7 +1721,11 @@ class SequenceRunner(QThread):
             self._do_wait(min(0.2, remaining))
 
         self._logger.log_ops(f"[LAKESHORE] set_setpoint({value_k:.2f} K)")
+        old_temperature = self._note_cache()["lakeshore"].get("target_setpoint_k")
         backend.set_setpoint(value_k)
+        self._note("temperature_set", old=old_temperature, value=value_k,
+                   rate=(-action.ramp_rate if old_temperature is not None and value_k < old_temperature
+                         else action.ramp_rate))
         self._last_requested_temperature_setpoint_k = value_k
         self.progress_updated.emit(
             f"Temperature setpoint → {value_k:.2f} K (ramp {action.ramp_rate} K/min)"
@@ -1703,6 +1779,7 @@ class SequenceRunner(QThread):
                 ramp_done = live_sp is None or math.isclose(
                     live_sp, setpoint_k, rel_tol=0.0, abs_tol=0.01)
                 if ramp_done and abs(current_k - setpoint_k) <= action.tol_k:
+                    self._note("temperature_reached", channel=channel, value=current_k)
                     self._logger.log_ops(
                         f"[LAKESHORE] temperature {channel} reached: {current_k:.2f} K"
                     )
@@ -1881,9 +1958,13 @@ class SequenceRunner(QThread):
         )
         def measure() -> float:
             nonlocal spectrum_action
-            record = self._do_take_spectrum(
-                spectrum_action, step_index, leave_at_ruby=True,
-            )
+            self._notebook_ruby_gas_setpoint = current_mpa
+            try:
+                record = self._do_take_spectrum(
+                    spectrum_action, step_index, leave_at_ruby=True,
+                )
+            finally:
+                self._notebook_ruby_gas_setpoint = None
             if (record is None or record.status != "valid"
                     or record.pressure_gpa is None
                     or not math.isfinite(record.pressure_gpa)):
@@ -1938,6 +2019,7 @@ class SequenceRunner(QThread):
                 f"[{log_tag}] initial ruby pressure={sample_pressure_gpa:.4f} GPa; "
                 f"PACE5000 setpoint={current_mpa:.4f} MPa"
             )
+        self._note("ruby_target", target=target_gpa)
         try:
             while True:
                 if relative and compression.beyond_sample_pressure_limit(
@@ -2679,7 +2761,7 @@ class SequenceRunner(QThread):
                     f"{current_exposure:.3g} s × {accumulations}, EM Gain {current_gain})…"
                 )
                 start_conditions = capture_conditions(self._ctx, stage=True) if action.save else {}
-                start_time = datetime.now().isoformat(timespec="milliseconds") if action.save else ""
+                start_time = datetime.now().isoformat(timespec="milliseconds")
                 acquired = acquire_at(
                     best_target, fit=True, exposure_s=current_exposure,
                     accumulations=accumulations,
@@ -2689,7 +2771,7 @@ class SequenceRunner(QThread):
                 sample_temperature = (self._cached_sample_temperature_b(acquired_at)
                                       if pressure_reference is not None else None)
                 sample_gas_pressure = self._cached_sample_gas_pressure()
-                end_time = datetime.now().isoformat(timespec="milliseconds") if action.save else ""
+                end_time = datetime.now().isoformat(timespec="milliseconds")
                 end_conditions = capture_conditions(self._ctx) if action.save else {}
                 self._check_stop()
                 quality = assess_spectrum(acquired)
@@ -2911,6 +2993,13 @@ class SequenceRunner(QThread):
                             f"Ruby pressure at {action.position_name}: "
                             f"{pressure_record.pressure_gpa:.3f} GPa"
                         )
+                peak_nm, _ = _notebook_peak_details(acquired.get("fit", {}).get("fit", {}), 1)
+                self._note("ruby", ruby=action.position_name, end_time=end_time,
+                           peak_nm=peak_nm, r_squared=quality.r_squared,
+                           pressure=pressure_record.to_dict() if pressure_record else {},
+                           file=str(spectrum_path) if spectrum_path is not None else "",
+                           gas_pressure=sample_gas_pressure,
+                           gas_setpoint=getattr(self, "_notebook_ruby_gas_setpoint", None))
                 final_pressure = pressure_record
                 if (pressure_record is not None and pressure_record.is_measured
                         and pressure_record.pressure_gpa is not None
@@ -3504,6 +3593,13 @@ class SequenceRunner(QThread):
             self.progress_updated.emit(
                 f"XRD captured ({eff.exposure_ms} ms, not saved)"
             )
+
+        self._note("xrd", start_time=start_time, end_time=end_time,
+                   file=str(saved_path) if saved_path is not None else "",
+                   start=start_conditions, end=end_conditions,
+                   exposure_ms=eff.exposure_ms, binning="2×2" if backend.width < 2000 else "1×1",
+                   oscillate=eff.oscillate, osc_a=eff.osc_pos_a_deg, osc_b=eff.osc_pos_b_deg,
+                   tset=self._note_cache()["lakeshore"].get("target_setpoint_k"))
 
         display_name = (saved_path.name if saved_path is not None
                         else f"{datetime.now():%H:%M:%S} (not saved)")
@@ -4135,6 +4231,7 @@ class SequenceRunner(QThread):
         out.parent.mkdir(parents=True, exist_ok=True)
         if not cv2.imwrite(str(out), frame):
             raise RuntimeError(f"Could not save reference image: {out}")
+        self._note_photo(out)
         self.file_saved.emit(self._current_step_idx, str(out))
         self._logger.log_ops(f"[CAMERA] reference image saved → {out}")
         self.progress_updated.emit(f"Reference image saved → {out}")
@@ -4152,6 +4249,7 @@ class SequenceRunner(QThread):
         out_dir.mkdir(parents=True, exist_ok=True)
         if not cv2.imwrite(str(out), frame):
             raise RuntimeError(f"Could not save snapshot: {out}")
+        self._note_photo(out)
         self.file_saved.emit(self._current_step_idx, str(out))
         self._logger.log_ops(f"[CAMERA] snapshot saved -> {out}")
         self.progress_updated.emit(f"Snapshot saved -> {out}")
