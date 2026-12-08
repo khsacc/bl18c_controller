@@ -197,7 +197,7 @@ class GasketMarkDialog(QDialog):
                  sample_point: dict | None = None, sample_mode: str = "manual"):
         super().__init__(parent)
         self.sample_mode = sample_mode
-        self.setWindowTitle("Mark gasket outline and sample (Beta)")
+        self.setWindowTitle("Mark gasket outline and sample")
         layout = QVBoxLayout(self)
         guidance = QLabel(
             "Drag to draw the outer rim. Drag inside the ellipse to move it; "

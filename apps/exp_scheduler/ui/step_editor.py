@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -89,11 +90,11 @@ _DEVICE_OPS: dict[str, list[str]] = {
         "emergency_stop",
     ],
     "Interactive Camera": [
-        "save_snapshot",
+        "align_to_reference",
         "start_following",
         "stop_following",
         "follow_sample_position",
-        "align_to_reference",
+        "save_snapshot",
         "save_reference_image",
     ],
     "FPD (Rad-icon2022)": ["take_xrd"],
@@ -1059,12 +1060,32 @@ def _page_take_spectrum(
         validity_changed = pyqtSignal(bool)
 
     w = _TakeSpectrumWidget()
-    form = QFormLayout(w)
-    save = QCheckBox("Save full spectrum to file")
-    save.setChecked(not guided)
     if guided:
-        save.setToolTip("Save individual NPZ, CSV and PNG spectrum files for this step. "
-                        "Off by default; pressure control and run logging still operate.")
+        layout = QVBoxLayout(w)
+        target_group = QGroupBox("Target sample pressure")
+        target_form = QFormLayout(target_group)
+        pace_group = QGroupBox("PACE5000 settings")
+        pace_form = QFormLayout(pace_group)
+        ruby_group = QGroupBox("ruby measurement settings")
+        form = QFormLayout(ruby_group)
+        for group in (target_group, pace_group, ruby_group):
+            layout.addWidget(group)
+        layout.addStretch()
+    else:
+        layout = QVBoxLayout(w)
+        measurement_group = QGroupBox("Ruby measurement settings")
+        form = QFormLayout(measurement_group)
+        stop_group = QGroupBox("Pressure-based sequence stop")
+        stop_form = QFormLayout(stop_group)
+        layout.addWidget(measurement_group)
+        layout.addWidget(stop_group)
+        layout.addStretch()
+    save = QCheckBox("Save spectra that fail quality checks too")
+    save.setChecked(not guided)
+    save.setToolTip(
+        "Spectra that pass the fit, saturation and R² checks are always saved as NPZ, CSV and PNG. "
+        "Enable this to also save failed attempts. Nearby-search spectra are never saved."
+    )
     position = QComboBox()
     for name in positions:
         position.addItem(name, name)
@@ -1140,7 +1161,7 @@ def _page_take_spectrum(
     gas_rate_unit.setEnabled(False)
     search = QCheckBox("Search best position nearby")
     use_global_search = QCheckBox("Use Global Settings for nearby search")
-    use_global_search.setChecked(not guided)
+    use_global_search.setChecked(True)
     search_when = QComboBox()
     search_when.addItem("Always", "always")
     search_when.addItem("If initial fit fails or R² is below threshold", "on_low_quality")
@@ -1285,27 +1306,27 @@ def _page_take_spectrum(
     form.addRow("Maximum EM Gain:", gain_row)
     if guided:
         if relative:
-            form.addRow("Sample pressure change:", sample_change)
-            form.addRow("Min allowed sample pressure:" if decompression else
+            target_form.addRow("Sample pressure change:", sample_change)
+            target_form.addRow("Min allowed sample pressure:" if decompression else
                         "Max allowed sample pressure:", sample_limit)
-            form.addRow("", relative_note)
+            target_form.addRow("", relative_note)
         else:
-            form.addRow("Target sample pressure:", target_row)
-        form.addRow("Gas pressure increment:", gas_increment)
-        form.addRow("Gas pressure unit:", gas_unit)
-        form.addRow("Pressure stabilisation duration:", stabilisation)
-        form.addRow("Min allowed gas pressure:" if decompression else
+            target_form.addRow("Target sample pressure:", target_row)
+        pace_form.addRow("Gas pressure increment:", gas_increment)
+        pace_form.addRow("Gas pressure unit:", gas_unit)
+        pace_form.addRow("Pressure stabilisation duration:", stabilisation)
+        pace_form.addRow("Min allowed gas pressure:" if decompression else
                     "Max allowed gas pressure:", gas_maximum)
-        form.addRow("", use_current_rate)
-        form.addRow("Gas pressure rate:", gas_rate)
-        form.addRow("Rate unit:", gas_rate_unit)
-        form.addRow("Arrival tolerance:", gas_tolerance)
-        form.addRow("", compression_note)
+        pace_form.addRow("", use_current_rate)
+        pace_form.addRow("Gas pressure rate:", gas_rate)
+        pace_form.addRow("Rate unit:", gas_rate_unit)
+        pace_form.addRow("Arrival tolerance:", gas_tolerance)
+        pace_form.addRow("", compression_note)
     else:
-        form.addRow("", stop_on_pressure)
-        form.addRow("Target pressure:", stop_target)
-        form.addRow("Tolerance:", stop_tolerance)
-        form.addRow("", stop_note)
+        stop_form.addRow("", stop_on_pressure)
+        stop_form.addRow("Target pressure:", stop_target)
+        stop_form.addRow("Tolerance:", stop_tolerance)
+        stop_form.addRow("", stop_note)
     form.addRow("", search)
     form.addRow("", use_global_search)
     form.addRow("Search timing:", search_when)

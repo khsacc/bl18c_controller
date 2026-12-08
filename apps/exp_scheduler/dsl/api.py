@@ -660,6 +660,9 @@ def take_spectrum(save: bool = True, prefix: str = "spectrum",
     to XRD. With all_positions=True, it measures every registered position in
     name order. An omitted exposure_time_s uses Global Spectrum Settings.
     Saved spectra go to the run's spectrum folder as <Run name>_spectrum_<Ruby name>.
+    Quality-passed spectra are always saved. save=True also saves attempts
+    that fail the fit, saturation or R² checks; save=False saves only passed
+    attempts. Nearby-search spectra are never saved.
     The legacy prefix argument is accepted but ignored.
     When nearby search is enabled, search_when="always" scans before the
     final spectrum; search_when="on_low_quality" first checks a fitted

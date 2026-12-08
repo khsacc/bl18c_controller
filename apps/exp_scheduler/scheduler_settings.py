@@ -252,8 +252,8 @@ class GlobalSpectrumSettings:
     r_squared_min: float = 0.95
     em_gain_max: int = 10
     max_accumulations: int = 4
-    search_enabled: bool = False
-    search_when: str = "always"
+    search_enabled: bool = True
+    search_when: str = "on_low_quality"
     search_channels: tuple[int, ...] = (4, 5)
     search_range_ch3_um: float = 10.0
     search_range_ch4_um: float = 10.0

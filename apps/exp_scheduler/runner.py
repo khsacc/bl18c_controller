@@ -2166,11 +2166,6 @@ class SequenceRunner(QThread):
         *, leave_at_ruby: bool = False,
     ) -> ruby_pressure.PressureRecord | None:
         """Record one summary row around a complete take_spectrum action."""
-        if not action.save:
-            return self._do_take_spectrum_inner(
-                action, step_index, leave_at_ruby=leave_at_ruby,
-                sequence_records=[],
-            )
         start_time = datetime.now().isoformat(timespec="milliseconds")
         names = self._global_spectrum.position_names()
         if not action.all_positions and action.position_name not in names:
@@ -2608,10 +2603,7 @@ class SequenceRunner(QThread):
                     raise RunnerError("runtime.move_constraint_violation", message)
                 self._check_global_limits_before_move(ch, position[ch])
 
-        save_dir: Path | None = None
-        if action.save:
-            save_dir = self._run_subdir(SPECTRUM_SUBDIR)
-            save_dir.mkdir(parents=True, exist_ok=True)
+        save_dir = self._run_subdir(SPECTRUM_SUBDIR)
 
         moved = False
         spectrum_path: Path | None = None
@@ -2760,7 +2752,7 @@ class SequenceRunner(QThread):
                     f"Acquiring ruby spectrum (attempt {attempt}, "
                     f"{current_exposure:.3g} s × {accumulations}, EM Gain {current_gain})…"
                 )
-                start_conditions = capture_conditions(self._ctx, stage=True) if action.save else {}
+                start_conditions = capture_conditions(self._ctx, stage=True)
                 start_time = datetime.now().isoformat(timespec="milliseconds")
                 acquired = acquire_at(
                     best_target, fit=True, exposure_s=current_exposure,
@@ -2772,7 +2764,7 @@ class SequenceRunner(QThread):
                                       if pressure_reference is not None else None)
                 sample_gas_pressure = self._cached_sample_gas_pressure()
                 end_time = datetime.now().isoformat(timespec="milliseconds")
-                end_conditions = capture_conditions(self._ctx) if action.save else {}
+                end_conditions = capture_conditions(self._ctx)
                 self._check_stop()
                 quality = assess_spectrum(acquired)
                 y = np.asarray(acquired["y"], dtype=float)
@@ -2802,7 +2794,9 @@ class SequenceRunner(QThread):
                     **(pressure_record.npz_fields() if pressure_record else {}),
                 }
 
-                if action.save:
+                spectrum_path = None
+                if action.save or outcome == "passed":
+                    save_dir.mkdir(parents=True, exist_ok=True)
                     prefix = run_filename(
                         self.run_name, f"spectrum_{ruby_filename_label(action.position_name)}",
                     )

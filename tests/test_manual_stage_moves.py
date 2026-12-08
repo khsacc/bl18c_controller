@@ -9,7 +9,8 @@ from concurrent.futures import Future
 from unittest import mock
 
 import numpy as np
-from PyQt6.QtCore import QPointF, QThread
+from PyQt6.QtCore import QPointF, QThread, Qt
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 from apps.interactive_camera.manual_stage_moves import ManualStageMoves, pixel_move
@@ -252,48 +253,69 @@ class SamplePositionsMovementTests(_StageTests):
         return QPointF(rect.x() + (rect.width() - size.width()) / 2 + x * size.width() / 100,
                        rect.y() + (rect.height() - size.height()) / 2 + y * size.height() / 80)
 
-    def test_click_is_opt_in_and_ignores_letterbox(self):
+    def test_right_click_menu_requires_selection_and_ignores_letterbox(self):
         dialog = self.dialog()
-        with mock.patch.object(dialog._moves, "to_pixel") as move:
-            point = self.image_point(dialog, 10, 20)
-            dialog._click_move(point)
+        point = self.image_point(dialog, 10, 20)
+        with (mock.patch("apps.interactive_camera.sample_positions_dialog.QMenu.exec") as execute,
+              mock.patch.object(dialog._moves, "to_pixel") as move):
+            QTest.mouseClick(dialog.image_label, Qt.MouseButton.LeftButton,
+                             pos=point.toPoint())
+            execute.assert_not_called()
+            dialog._show_move_menu(QPointF(0, 0))
+            execute.assert_not_called()
+            execute.return_value = None
+            QTest.mouseClick(dialog.image_label, Qt.MouseButton.RightButton,
+                             pos=point.toPoint())
+            execute.assert_called_once()
             move.assert_not_called()
-            dialog.click_move_checkbox.setChecked(True)
-            dialog._click_move(QPointF(0, 0))
-            move.assert_not_called()
-            with mock.patch("apps.interactive_camera.sample_positions_dialog._load_matrix_inv", return_value=np.eye(2)):
-                dialog._click_move(point)
+
+        def choose_centre(menu, _position):
+            self.assertEqual([a.text() for a in menu.actions()],
+                             ["Move here to:", "Laser position", "X-ray centre", "Image centre"])
+            return menu.actions()[-1]
+
+        with (mock.patch("apps.interactive_camera.sample_positions_dialog.QMenu.exec",
+                         new=choose_centre),
+              mock.patch.object(dialog._moves, "to_pixel") as move,
+              mock.patch("apps.interactive_camera.sample_positions_dialog._load_matrix_inv",
+                         return_value=np.eye(2))):
+            dialog._show_move_menu(point)
             self.assertTrue(np.allclose(move.call_args.args[0], (10, 20)))
             self.assertEqual(move.call_args.args[1], (50, 40))
 
+    def test_busy_or_unavailable_frame_prevents_menu(self):
+        dialog = self.dialog()
+        with mock.patch("apps.interactive_camera.sample_positions_dialog.QMenu.exec") as execute:
+            dialog._moves.busy = True
+            dialog._show_move_menu(self.image_point(dialog, 10, 20))
+            dialog._moves.busy = False
+            dialog._poll_borrowed()
+            dialog._show_move_menu(QPointF(400, 250))
+            execute.assert_not_called()
+
     def test_laser_target_uses_shared_worker_and_preserves_raw_frame(self):
         dialog = self.dialog()
-        dialog.click_move_checkbox.setChecked(True)
-        dialog.move_target.setCurrentText("Laser spot")
         with (mock.patch.object(dialog._marks, "get", return_value=([], (70, 60))),
               mock.patch("apps.interactive_camera.sample_positions_dialog._load_matrix_inv", return_value=np.eye(2))):
-            dialog._click_move(self.image_point(dialog, 10, 20))
+            dialog._click_move(self.image_point(dialog, 10, 20), "Laser position")
             self.finish(dialog._moves)
         self.assertEqual((int(self.stage.get_ch_pos(4)) - self.origin[4], int(self.stage.get_ch_pos(5)) - self.origin[5]), (60, 40))
         self.assertFalse(dialog.frames.get()[0].any())
 
     def test_missing_frame_cannot_issue_click_move(self):
         dialog = self.dialog()
-        dialog.click_move_checkbox.setChecked(True)
         dialog._poll_borrowed()
         with mock.patch.object(dialog._moves, "to_pixel") as move:
-            dialog._click_move(QPointF(400, 250))
+            dialog._click_move(QPointF(400, 250), "Image centre")
             move.assert_not_called()
         self.assertIsNone(dialog.frames.get()[0])
 
     def test_xray_target_accepts_changed_ch7(self):
         dialog = self.dialog()
-        dialog.click_move_checkbox.setChecked(True)
-        dialog.move_target.setCurrentText("X-ray beam")
         beam = XrayBeamPosition(70, 60, 100, 80, {6: 12000, 7: 119999, 8: 0})
         with (mock.patch.object(dialog._xray_beam, "get", return_value=beam),
               mock.patch("apps.interactive_camera.sample_positions_dialog._load_matrix_inv", return_value=np.eye(2))):
-            dialog._click_move(self.image_point(dialog, 10, 20))
+            dialog._click_move(self.image_point(dialog, 10, 20), "X-ray centre")
             self.finish(dialog._moves)
         self.assertEqual(int(self.stage.get_ch_pos(4)) - self.origin[4], 60)
         self.assertEqual(int(self.stage.get_ch_pos(5)) - self.origin[5], 40)

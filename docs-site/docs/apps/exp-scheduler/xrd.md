@@ -5,6 +5,21 @@ title: XRD測定の設定
 
 # XRD測定の設定
 
+## XRD Settings のグループ
+
+Global settings の **XRD Settings** は、次の5つの枠に分けて表示します。
+
+| グループ | 設定項目 |
+|---|---|
+| **Acquisition** | 露光時間（Exposure） |
+| **Data correction** | 画像反転、dark補正、defect補正と補正用ファイル |
+| **File saving** | TIFFファイル名のSuffix |
+| **Oscillation** | Ch11の揺動の有効・無効、位置A/B、待機時間、速度 |
+| **1D reduction** | Instant 1Dの有効・無効、校正、積分範囲、マスク、1Dデータの保存・PDIndexer転送 |
+
+揺動の詳細は揺動を有効にしたとき、1D reductionの詳細は
+**Instant 1D reduction (XRD)** を有効にしたときに表示します。
+
 ## Instant 1D reduction のマスク
 
 Global settings → **XRD Settings** → **Instant 1D reduction (XRD)** を有効にし、

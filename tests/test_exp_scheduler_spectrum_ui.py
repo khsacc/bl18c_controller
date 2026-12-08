@@ -33,6 +33,57 @@ class SpectrumSettingsUiTests(unittest.TestCase):
         self.addCleanup(window.deleteLater)
         return window
 
+    def test_global_ruby_defaults_and_sections(self):
+        window = self._window()
+        for settings in (window._build_global_spectrum(),
+                         scheduler_window.GlobalSpectrumSettings()):
+            self.assertTrue(settings.search_enabled)
+            self.assertEqual(settings.search_when, "on_low_quality")
+            self.assertEqual(settings.speed, "M")
+        window._spectrum_dict_to_ui({})
+        self.assertTrue(window._spectrum_search_chk.isChecked())
+        self.assertEqual(window._spectrum_search_when_combo.currentData(), "on_low_quality")
+        self.assertEqual(window._spectrum_speed_combo.currentText(), "M")
+        groups = {group.title(): group for group in
+                  window._ruby_fluorescence_group.findChildren(QGroupBox)}
+        self.assertEqual(set(groups), {
+            "Exposure and saving", "Fitting and quality", "Nearby search",
+            "Stage movement", "Pressure Calculation",
+        })
+        for title, widget in (
+            ("Exposure and saving", window._spectrum_em_gain_max_spin),
+            ("Fitting and quality", window._spectrum_r2_spin),
+            ("Fitting and quality", window._spectrum_fit_combo),
+            ("Nearby search", window._spectrum_search_when_combo),
+            ("Stage movement", window._spectrum_speed_combo),
+            ("Pressure Calculation", window._pressure_enable_chk),
+        ):
+            self.assertTrue(groups[title].isAncestorOf(widget))
+
+    def test_global_ruby_search_toggle_disables_details_and_preserves_values(self):
+        window = self._window()
+        window._spectrum_dict_to_ui({
+            "search_enabled": False, "search_when": "always",
+            "search_channels": [3, 5], "search_range_ch3_um": 6.0,
+            "search_step_ch3_um": 4.0, "speed": "L",
+        })
+        saved = window._spectrum_ui_to_dict()
+        for enabled in (False, True, False, True):
+            window._spectrum_search_chk.setChecked(enabled)
+            self.assertTrue(window._spectrum_search_chk.isEnabled())
+            self.assertEqual(window._spectrum_search_when_combo.isEnabled(), enabled)
+            for controls in window._spectrum_search_axes.values():
+                for control in controls:
+                    self.assertEqual(control.isEnabled(), enabled)
+            self.assertTrue(window._spectrum_r2_spin.isEnabled())
+            self.assertTrue(window._spectrum_speed_combo.isEnabled())
+            current = window._spectrum_ui_to_dict()
+            self.assertEqual(current, {**saved, "search_enabled": enabled})
+        restored = self._window()
+        restored._spectrum_dict_to_ui(saved)
+        self.assertFalse(restored._spectrum_search_when_combo.isEnabled())
+        self.assertEqual(restored._spectrum_ui_to_dict(), saved)
+
     def test_global_ruby_search_settings_round_trip(self):
         window = self._window()
         window._spectrum_search_chk.setChecked(True)

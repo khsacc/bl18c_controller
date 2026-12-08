@@ -806,15 +806,23 @@ class ExperimentalSchedulerWindow(QMainWindow):
 
     def _make_ruby_fluorescence_group(self) -> QGroupBox:
         group = QGroupBox("Ruby Fluorescence Settings")
-        form = QFormLayout(group)
-        form.setSpacing(4)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        ruby_layout = QVBoxLayout(group)
+        ruby_layout.setSpacing(6)
 
         connection_note = QLabel("Connection: Settings > Online spectrometer")
         connection_note.setWordWrap(True)
         connection_note.setStyleSheet("font-size: 11px; color: #666;")
-        form.addRow(connection_note)
+        ruby_layout.addWidget(connection_note)
 
+        def section(title: str) -> QFormLayout:
+            panel = QGroupBox(title)
+            form = QFormLayout(panel)
+            form.setSpacing(4)
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            ruby_layout.addWidget(panel)
+            return form
+
+        form = section("Exposure and saving")
         self._spectrum_exposure_spin = _no_wheel(QDoubleSpinBox())
         self._spectrum_exposure_spin.setRange(0.01, 5.0)
         self._spectrum_exposure_spin.setDecimals(3)
@@ -849,13 +857,6 @@ class ExperimentalSchedulerWindow(QMainWindow):
         form.addRow(QLabel("File name suffix:"))
         form.addRow(suffix_widget)
 
-        self._spectrum_r2_spin = _no_wheel(QDoubleSpinBox())
-        self._spectrum_r2_spin.setRange(0.0, 1.0)
-        self._spectrum_r2_spin.setDecimals(3)
-        self._spectrum_r2_spin.setSingleStep(0.01)
-        self._spectrum_r2_spin.setValue(0.95)
-        form.addRow("Minimum R²:", self._spectrum_r2_spin)
-
         self._spectrum_em_gain_max_spin = _no_wheel(QSpinBox())
         self._spectrum_em_gain_max_spin.setRange(1, 1000)
         self._spectrum_em_gain_max_spin.setValue(10)
@@ -866,14 +867,45 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._spectrum_max_accum_spin.setValue(4)
         form.addRow("Maximum accumulations:", self._spectrum_max_accum_spin)
 
+        form = section("Fitting and quality")
+        self._spectrum_fit_combo = _no_wheel(QComboBox())
+        self._spectrum_fit_combo.addItems(["Moffat", "Pseudo Voigt", "Gauss", "Lorentz"])
+        form.addRow("Ruby fit function:", self._spectrum_fit_combo)
+
+        self._spectrum_baseline_combo = _no_wheel(QComboBox())
+        for label, value in (("Constant", "constant"), ("Linear", "linear"),
+                             ("Quadratic", "quadratic"),
+                             ("Auto polynomial", "auto_polynomial")):
+            self._spectrum_baseline_combo.addItem(label, value)
+        self._spectrum_baseline_combo.setCurrentIndex(
+            self._spectrum_baseline_combo.findData("linear"))
+        form.addRow("Ruby fit background:", self._spectrum_baseline_combo)
+
+        self._spectrum_r2_spin = _no_wheel(QDoubleSpinBox())
+        self._spectrum_r2_spin.setRange(0.0, 1.0)
+        self._spectrum_r2_spin.setDecimals(3)
+        self._spectrum_r2_spin.setSingleStep(0.01)
+        self._spectrum_r2_spin.setValue(0.95)
+        form.addRow("Minimum R²:", self._spectrum_r2_spin)
+
+        form = section("Nearby search")
         self._spectrum_search_chk = QCheckBox("Search best position nearby")
-        form.addRow("Default nearby search:", self._spectrum_search_chk)
+        self._spectrum_search_chk.setChecked(GlobalSpectrumSettings.search_enabled)
+        form.addRow(self._spectrum_search_chk)
+        self._spectrum_search_details = QWidget()
+        search_form = QFormLayout(self._spectrum_search_details)
+        search_form.setContentsMargins(0, 0, 0, 0)
+        search_form.setSpacing(4)
+        search_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        form.addRow(self._spectrum_search_details)
         self._spectrum_search_when_combo = _no_wheel(QComboBox())
         self._spectrum_search_when_combo.addItem("Always", "always")
         self._spectrum_search_when_combo.addItem(
             "If initial fit fails or R² is below threshold", "on_low_quality",
         )
-        form.addRow("Default search timing:", self._spectrum_search_when_combo)
+        self._spectrum_search_when_combo.setCurrentIndex(
+            self._spectrum_search_when_combo.findData(GlobalSpectrumSettings.search_when))
+        search_form.addRow("Search timing:", self._spectrum_search_when_combo)
         self._spectrum_search_axes = {}
         for ch in (3, 4, 5):
             selected = QCheckBox(f"Ch{ch}")
@@ -897,22 +929,13 @@ class ExperimentalSchedulerWindow(QMainWindow):
             layout.addWidget(QLabel("step:"))
             layout.addWidget(step)
             layout.addWidget(step_label)
-            form.addRow(f"Default Ch{ch} full range:", row)
+            search_form.addRow(f"Ch{ch} full range:", row)
             self._spectrum_search_axes[ch] = (selected, width, step)
 
-        self._spectrum_fit_combo = _no_wheel(QComboBox())
-        self._spectrum_fit_combo.addItems(["Moffat", "Pseudo Voigt", "Gauss", "Lorentz"])
-        form.addRow("Ruby fit function:", self._spectrum_fit_combo)
+        self._spectrum_search_chk.toggled.connect(self._spectrum_search_details.setEnabled)
+        self._spectrum_search_details.setEnabled(self._spectrum_search_chk.isChecked())
 
-        self._spectrum_baseline_combo = _no_wheel(QComboBox())
-        for label, value in (("Constant", "constant"), ("Linear", "linear"),
-                             ("Quadratic", "quadratic"),
-                             ("Auto polynomial", "auto_polynomial")):
-            self._spectrum_baseline_combo.addItem(label, value)
-        self._spectrum_baseline_combo.setCurrentIndex(
-            self._spectrum_baseline_combo.findData("linear"))
-        form.addRow("Ruby fit background:", self._spectrum_baseline_combo)
-
+        form = section("Stage movement")
         self._spectrum_speed_combo = _no_wheel(QComboBox())
         self._spectrum_speed_combo.addItems(["H", "M", "L"])
         self._spectrum_speed_combo.setCurrentText("M")
@@ -922,7 +945,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._spectrum_settle_spin.setValue(100)
         self._spectrum_settle_spin.setSuffix(" ms")
         form.addRow("Settle time:", self._spectrum_settle_spin)
-        form.addRow(self._make_pressure_group())
+        ruby_layout.addWidget(self._make_pressure_group())
         return group
 
     def _make_pressure_group(self) -> QGroupBox:
@@ -1059,7 +1082,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
             "Capture the reference photo in Set up sample positions. "
             "The same image is used for following and ruby alignment. "
             "Use Set up sample positions to record the XRD position and named ruby "
-            "offsets (Ch3/4/5). Gasket outline (Beta) moves the "
+            "offsets (Ch3/4/5). Gasket detection moves the "
             "marked sample centre onto the X-ray beam registered in Interactive Camera; "
             "the gasket outline is marked in Set up sample positions, and its ruby "
             "offsets are relative to the gasket centre. Replacing the image "
@@ -1069,8 +1092,8 @@ class ExperimentalSchedulerWindow(QMainWindow):
         layout.addWidget(guidance)
         tracking_form = QFormLayout()
         self._follow_method_combo = _no_wheel(QComboBox())
-        self._follow_method_combo.addItem("Image similarity (current)", "similarity")
-        self._follow_method_combo.addItem("Gasket outline (Beta)", "gasket_beta")
+        self._follow_method_combo.addItem("Gasket detection", "gasket_beta")
+        self._follow_method_combo.addItem("Image similarity", "similarity")
         self._follow_method_combo.currentIndexChanged.connect(self._on_follow_method_changed)
         tracking_form.addRow("Position tracking:", self._follow_method_combo)
         self._gasket_tolerance_spin = _no_wheel(QDoubleSpinBox())
@@ -1092,9 +1115,9 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._gasket_average_frames_spin.setToolTip(
             "Fresh camera frames averaged for gasket alignment and verification"
         )
-        tracking_form.addRow("Average frames (Beta):", self._gasket_average_frames_spin)
+        tracking_form.addRow("Average frames:", self._gasket_average_frames_spin)
         tracking_form.setRowVisible(self._gasket_average_frames_spin, False)
-        self._gasket_allow_scale_chk = QCheckBox("Allow uniform ellipse scaling (Beta)")
+        self._gasket_allow_scale_chk = QCheckBox("Allow uniform ellipse scaling")
         self._gasket_allow_scale_chk.setToolTip(
             "Track aperture diameter changes while keeping the marked ellipse aspect ratio "
             "(up to 20% smaller or larger)."
@@ -1111,7 +1134,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
             "Use the reference photo, gasket outline, sample position and ruby "
             "positions set up in Interactive Camera's Sample Tracking (Gasket "
             "Detection) tab, with its gasket tolerance, average frames and "
-            "scaling settings. Selects Gasket outline (Beta).")
+            "scaling settings. Selects Gasket detection.")
         import_button.clicked.connect(self._import_interactive_camera_gasket)
         row = QHBoxLayout()
         row.addWidget(button)
@@ -1471,16 +1494,103 @@ class ExperimentalSchedulerWindow(QMainWindow):
 
     def _make_xrd_panel(self) -> QGroupBox:
         group = QGroupBox("XRD Settings")
-        form = QFormLayout(group)
-        form.setSpacing(4)
-        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        layout = QVBoxLayout(group)
+        layout.setSpacing(6)
+
+        def add_section(title: str) -> QFormLayout:
+            section = QGroupBox(title)
+            section_form = QFormLayout(section)
+            section_form.setSpacing(4)
+            section_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            layout.addWidget(section)
+            return section_form
+
+        acquisition = add_section("Acquisition")
 
         # Exposure
         self._xrd_exp_spin = _no_wheel(QSpinBox())
         self._xrd_exp_spin.setRange(1, 60000)
         self._xrd_exp_spin.setSuffix(" ms")
         self._xrd_exp_spin.setValue(1000)
-        form.addRow("Exposure:", self._xrd_exp_spin)
+        acquisition.addRow("Exposure:", self._xrd_exp_spin)
+
+        correction = add_section("Data correction")
+
+        # Flip
+        flip_row = QHBoxLayout()
+        self._xrd_flip_v_chk = QCheckBox("Vertical")
+        self._xrd_flip_v_chk.setChecked(True)
+        self._xrd_flip_h_chk = QCheckBox("Horizontal")
+        self._xrd_flip_h_chk.setChecked(False)
+        flip_row.addWidget(self._xrd_flip_v_chk)
+        flip_row.addWidget(self._xrd_flip_h_chk)
+        flip_row.addStretch()
+        correction.addRow("Flip:", flip_row)
+
+        # Dark correction
+        self._xrd_dark_chk = QCheckBox("Enable dark correction")
+        self._xrd_dark_chk.setChecked(False)
+        correction.addRow("", self._xrd_dark_chk)
+
+        dark_row = QHBoxLayout()
+        self._xrd_dark_edit = QLineEdit()
+        self._xrd_dark_edit.setPlaceholderText("dark .tif file")
+        dark_row.addWidget(self._xrd_dark_edit, stretch=1)
+        btn_browse_dark = QPushButton("…")
+        btn_browse_dark.setFixedWidth(28)
+        btn_browse_dark.clicked.connect(self._on_browse_xrd_dark)
+        dark_row.addWidget(btn_browse_dark)
+        correction.addRow("Dark file:", dark_row)
+
+        def _sync_dark_controls(enabled: bool) -> None:
+            for widget in (self._xrd_dark_edit, btn_browse_dark,
+                           correction.labelForField(dark_row)):
+                widget.setEnabled(enabled)
+
+        self._xrd_dark_chk.toggled.connect(_sync_dark_controls)
+
+        # Defect correction
+        self._xrd_defect_chk = QCheckBox("Enable defect correction")
+        self._xrd_defect_chk.setChecked(True)
+        correction.addRow("", self._xrd_defect_chk)
+        defect_chk_row = QHBoxLayout()
+        self._xrd_defect_mode_combo = _no_wheel(QComboBox())
+        self._xrd_defect_mode_combo.addItem("Median", "median")
+        self._xrd_defect_mode_combo.addItem("Replace with -1", "neg1")
+        defect_chk_row.addWidget(self._xrd_defect_mode_combo)
+        self._xrd_defect_kernel_combo = _no_wheel(QComboBox())
+        self._xrd_defect_kernel_combo.addItems(["3×3", "4×4", "5×5", "6×6"])
+        defect_chk_row.addWidget(self._xrd_defect_kernel_combo)
+        def _sync_defect_controls() -> None:
+            enabled = self._xrd_defect_chk.isChecked()
+            self._xrd_defect_mode_combo.setEnabled(enabled)
+            for widget in (self._xrd_defect_edit, btn_browse_defect,
+                           correction.labelForField(defect_row)):
+                widget.setEnabled(enabled)
+            self._xrd_defect_kernel_combo.setEnabled(
+                enabled and self._xrd_defect_mode_combo.currentData() == "median"
+            )
+
+        self._xrd_defect_chk.toggled.connect(lambda _: _sync_defect_controls())
+        self._xrd_defect_mode_combo.currentIndexChanged.connect(
+            lambda _: _sync_defect_controls()
+        )
+        defect_chk_row.addStretch()
+        correction.addRow("", defect_chk_row)
+
+        defect_row = QHBoxLayout()
+        self._xrd_defect_edit = QLineEdit()
+        self._xrd_defect_edit.setPlaceholderText("XFPCAP01 defect .txt file")
+        defect_row.addWidget(self._xrd_defect_edit, stretch=1)
+        btn_browse_defect = QPushButton("…")
+        btn_browse_defect.setFixedWidth(28)
+        btn_browse_defect.clicked.connect(self._on_browse_xrd_defect)
+        defect_row.addWidget(btn_browse_defect)
+        correction.addRow("Defect file:", defect_row)
+        _sync_dark_controls(self._xrd_dark_chk.isChecked())
+        _sync_defect_controls()
+
+        saving = add_section("File saving")
 
         # Filename suffixes (several may be combined; appended in this order)
         suffix_row = QGridLayout()
@@ -1519,93 +1629,15 @@ class ExperimentalSchedulerWindow(QMainWindow):
             "is ON. index is a 4-digit sequential number. "
             "The binning (_1x1 / _2x2) is always appended last."
         )
-        form.addRow(QLabel("Suffix:"))
-        form.addRow(suffix_widget)
+        saving.addRow(QLabel("Suffix:"))
+        saving.addRow(suffix_widget)
 
-        # Flip
-        flip_row = QHBoxLayout()
-        self._xrd_flip_v_chk = QCheckBox("Vertical")
-        self._xrd_flip_v_chk.setChecked(True)
-        self._xrd_flip_h_chk = QCheckBox("Horizontal")
-        self._xrd_flip_h_chk.setChecked(False)
-        flip_row.addWidget(self._xrd_flip_v_chk)
-        flip_row.addWidget(self._xrd_flip_h_chk)
-        flip_row.addStretch()
-        form.addRow("Flip:", flip_row)
-
-        # Dark correction
-        self._xrd_dark_chk = QCheckBox("Enable dark correction")
-        self._xrd_dark_chk.setChecked(False)
-        form.addRow("", self._xrd_dark_chk)
-
-        dark_row = QHBoxLayout()
-        self._xrd_dark_edit = QLineEdit()
-        self._xrd_dark_edit.setPlaceholderText("dark .tif file")
-        dark_row.addWidget(self._xrd_dark_edit, stretch=1)
-        btn_browse_dark = QPushButton("…")
-        btn_browse_dark.setFixedWidth(28)
-        btn_browse_dark.clicked.connect(self._on_browse_xrd_dark)
-        dark_row.addWidget(btn_browse_dark)
-        form.addRow("Dark file:", dark_row)
-
-        def _sync_dark_controls(enabled: bool) -> None:
-            for widget in (self._xrd_dark_edit, btn_browse_dark,
-                           form.labelForField(dark_row)):
-                widget.setEnabled(enabled)
-
-        self._xrd_dark_chk.toggled.connect(_sync_dark_controls)
-
-        # Defect correction
-        self._xrd_defect_chk = QCheckBox("Enable defect correction")
-        self._xrd_defect_chk.setChecked(True)
-        form.addRow("", self._xrd_defect_chk)
-        defect_chk_row = QHBoxLayout()
-        self._xrd_defect_mode_combo = _no_wheel(QComboBox())
-        self._xrd_defect_mode_combo.addItem("Median", "median")
-        self._xrd_defect_mode_combo.addItem("Replace with -1", "neg1")
-        defect_chk_row.addWidget(self._xrd_defect_mode_combo)
-        self._xrd_defect_kernel_combo = _no_wheel(QComboBox())
-        self._xrd_defect_kernel_combo.addItems(["3×3", "4×4", "5×5", "6×6"])
-        defect_chk_row.addWidget(self._xrd_defect_kernel_combo)
-        def _sync_defect_controls() -> None:
-            enabled = self._xrd_defect_chk.isChecked()
-            self._xrd_defect_mode_combo.setEnabled(enabled)
-            for widget in (self._xrd_defect_edit, btn_browse_defect,
-                           form.labelForField(defect_row)):
-                widget.setEnabled(enabled)
-            self._xrd_defect_kernel_combo.setEnabled(
-                enabled and self._xrd_defect_mode_combo.currentData() == "median"
-            )
-
-        self._xrd_defect_chk.toggled.connect(lambda _: _sync_defect_controls())
-        self._xrd_defect_mode_combo.currentIndexChanged.connect(
-            lambda _: _sync_defect_controls()
-        )
-        defect_chk_row.addStretch()
-        form.addRow("", defect_chk_row)
-
-        defect_row = QHBoxLayout()
-        self._xrd_defect_edit = QLineEdit()
-        self._xrd_defect_edit.setPlaceholderText("XFPCAP01 defect .txt file")
-        defect_row.addWidget(self._xrd_defect_edit, stretch=1)
-        btn_browse_defect = QPushButton("…")
-        btn_browse_defect.setFixedWidth(28)
-        btn_browse_defect.clicked.connect(self._on_browse_xrd_defect)
-        defect_row.addWidget(btn_browse_defect)
-        form.addRow("Defect file:", defect_row)
-        _sync_dark_controls(self._xrd_dark_chk.isChecked())
-        _sync_defect_controls()
-
-        # Separator
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        sep.setFrameShadow(QFrame.Shadow.Sunken)
-        form.addRow(sep)
+        oscillation = add_section("Oscillation")
 
         # Oscillation toggle
         self._xrd_osc_chk = QCheckBox("Oscillate sample stage\nduring measurement (Ch11)")
         self._xrd_osc_chk.setChecked(False)
-        form.addRow(self._xrd_osc_chk)
+        oscillation.addRow(self._xrd_osc_chk)
 
         # Pos A / Pos B
         self._xrd_osc_pos_a_spin = _no_wheel(QDoubleSpinBox())
@@ -1618,8 +1650,8 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._xrd_osc_pos_b_spin.setValue(20.0)
         self._xrd_osc_pos_b_spin.setSuffix("°")
         self._xrd_osc_pos_b_spin.setDecimals(2)
-        form.addRow("Pos A (deg):", self._xrd_osc_pos_a_spin)
-        form.addRow("Pos B (deg):", self._xrd_osc_pos_b_spin)
+        oscillation.addRow("Pos A (deg):", self._xrd_osc_pos_a_spin)
+        oscillation.addRow("Pos B (deg):", self._xrd_osc_pos_b_spin)
 
         # Dwell and speed
         self._xrd_osc_dwell_spin = _no_wheel(QSpinBox())
@@ -1627,7 +1659,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._xrd_osc_dwell_spin.setValue(0)
         self._xrd_osc_dwell_spin.setSuffix(" ms")
         self._xrd_osc_dwell_spin.setFixedWidth(80)
-        form.addRow("Dwell:", self._xrd_osc_dwell_spin)
+        oscillation.addRow("Dwell:", self._xrd_osc_dwell_spin)
         osc_speed_row = QHBoxLayout()
         osc_speed_row.setSpacing(6)
         self._xrd_osc_speed_group = QButtonGroup(group)
@@ -1638,7 +1670,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
             if spd == "M":
                 rb.setChecked(True)
         osc_speed_row.addStretch()
-        form.addRow("Speed:", osc_speed_row)
+        oscillation.addRow("Speed:", osc_speed_row)
 
         # Show the oscillation parameters only while oscillation is on
         def _toggle_osc(checked: bool) -> None:
@@ -1646,16 +1678,14 @@ class ExperimentalSchedulerWindow(QMainWindow):
                 self._xrd_osc_pos_a_spin, self._xrd_osc_pos_b_spin,
                 self._xrd_osc_dwell_spin, osc_speed_row,
             ):
-                form.setRowVisible(row, checked)
+                oscillation.setRowVisible(row, checked)
 
         _toggle_osc(False)
         self._xrd_osc_chk.toggled.connect(_toggle_osc)
 
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.HLine)
-        form.addRow(sep)
+        reduction = add_section("1D reduction")
         self._xrd_1d_chk = QCheckBox("Instant 1D reduction (XRD)")
-        form.addRow("", self._xrd_1d_chk)
+        reduction.addRow("", self._xrd_1d_chk)
         self._xrd_1d_controls = QWidget()
         one_d = QFormLayout(self._xrd_1d_controls)
         one_d.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
@@ -1726,7 +1756,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
         one_d.addRow(self._xrd_1d_pdi_status)
         self._xrd_1d_chk.toggled.connect(self._xrd_1d_controls.setVisible)
         self._xrd_1d_controls.setVisible(False)
-        form.addRow(self._xrd_1d_controls)
+        reduction.addRow(self._xrd_1d_controls)
 
         return group
 
@@ -2990,8 +3020,10 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._spectrum_r2_spin.setValue(float(d.get("r_squared_min", 0.95)))
         self._spectrum_em_gain_max_spin.setValue(int(d.get("em_gain_max", 10)))
         self._spectrum_max_accum_spin.setValue(int(d.get("max_accumulations", 4)))
-        self._spectrum_search_chk.setChecked(bool(d.get("search_enabled", False)))
-        index = self._spectrum_search_when_combo.findData(d.get("search_when", "always"))
+        self._spectrum_search_chk.setChecked(
+            bool(d.get("search_enabled", GlobalSpectrumSettings.search_enabled)))
+        index = self._spectrum_search_when_combo.findData(
+            d.get("search_when", GlobalSpectrumSettings.search_when))
         self._spectrum_search_when_combo.setCurrentIndex(max(0, index))
         selected_channels = d.get("search_channels", (4, 5))
         for ch, (selected, width, step) in self._spectrum_search_axes.items():
@@ -3094,8 +3126,9 @@ class ExperimentalSchedulerWindow(QMainWindow):
         }
 
     def _follow_dict_to_ui(self, d: dict) -> None:
-        method = d.get("tracking_method", "similarity")
-        self._follow_method_combo.setCurrentIndex(1 if method == "gasket_beta" else 0)
+        method = d.get("tracking_method", "gasket_beta")
+        self._follow_method_combo.setCurrentIndex(
+            self._follow_method_combo.findData("gasket_beta" if method == "gasket_beta" else "similarity"))
         self._gasket_ellipse = d.get("gasket_ellipse") if isinstance(d.get("gasket_ellipse"), dict) else None
         sample = d.get("gasket_sample_point")
         self._gasket_sample_point = (

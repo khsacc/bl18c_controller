@@ -51,11 +51,29 @@ Validation は、最後の圧力・温度設定変更や試料ステージ移動
 確認できなければ Warning を表示します。AF 有効の追従も同等に扱い、待機や画像保存を
 挟んでも準備状態は維持します。詳細は [Validationの内容](../validation.md) を参照してください。
 
+### Global settings のグループ
+
+**Ruby Fluorescence Settings** は次の5グループに分かれています。
+
+- **Exposure and saving**：露光時間、ファイル名の suffix、EM Gain の上限、積算回数の上限。
+- **Fitting and quality**：フィット関数、背景モデル、R² の下限。
+- **Nearby search**：近傍探索の有効・無効、実行タイミング、探索軸、範囲、刻み幅。
+- **Stage movement**：ステージ速度（既定は **M**）、移動後の待機時間。
+- **Pressure Calculation**：圧力スケール、温度補正、ゼロ圧リファレンス。
+
+近傍探索の既定は **ON**、タイミングは **If initial fit fails or R² is below threshold**（初回のフィット失敗または R² が基準未満のとき）です。
+**Search best position nearby** を OFF にすると、探索タイミング・軸・範囲・刻み幅の入力欄が無効になります。入力値は保持され、ON に戻すと再び編集できます。保存済みの明示的な設定値は読み込み時に復元します。
+
 ### 設定項目
+
+Add/Edit Step の入力欄は、次の2グループに分けて表示します。
+
+- **Ruby measurement settings**：スペクトル保存、ルビー位置、全位置測定、露光時間、Maximum EM Gain、近傍探索。
+- **Pressure-based sequence stop**：圧力によるシーケンス停止のON/OFF、目標圧力、許容幅。
 
 | 設定項目 | 内容 |
 |---|---|
-| Save full spectrum to file | スペクトルを実行フォルダの `spectrum/` に保存するか |
+| Save spectra that fail quality checks too | OFFでも品質基準（フィット成功・飽和なし・R²）を満たしたスペクトルはNPZ・CSV・PNGに保存します。ON（既定）なら基準未達の試行も保存します。近傍探索の各点のスペクトルは保存しません |
 | Ruby position | 測定するルビー位置（登録済みの名前から選択） |
 | Measure all registered ruby positions | チェックすると（既定）、登録したすべてのルビー位置を名前順に測定します。外すと Ruby position で選んだ 1 か所だけを測定します |
 | Exposure time | 露光時間（0.01〜5 s）。**Use Global Settings** をチェックしたままなら Global settings の値を使います |
@@ -64,6 +82,8 @@ Validation は、最後の圧力・温度設定変更や試料ステージ移動
 | Use Global Settings for nearby search | チェックしたままなら、探索条件は Global settings の値を使います |
 | Search timing | **Always**：毎回探索します。**If initial fit fails or R² is below threshold**：まずルビー位置で測定し、フィット失敗または R² が閾値を下回った場合だけ一度探索します |
 | Ch3/Ch4/Ch5 full range | 探索に使う軸、探索範囲（全幅、µm）と刻み幅（パルス数） |
+
+JSON・DSLの `save=False` は基準を満たしたスペクトルのみ保存、`save=True` は基準未達の試行も保存する意味です。保存済みステップにもこの意味を適用します。マスターCSVには保存した試行を記録します。
 
 ### 探索した位置の引き継ぎ
 

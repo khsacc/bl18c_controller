@@ -5,15 +5,19 @@ title: 試料追従の設定
 
 # 試料追従の設定
 
+## 追跡方式の選択
+
+**Global settings > Sample Positions > Position tracking** は、未設定時に **Gasket detection**（ガスケット検出）を選択します。**Image similarity**（画像類似度）も代替の方式として選べます。どちらも正式な方式で、保存済みの選択がある場合はその値を復元します。
+
 ## 位置設定画面のレーザー位置表示
 
 **Sample Positions > Set up sample positions…** のライブ画像には、Interactive Camera で登録したレーザー位置を同じ白い円で表示します。画像類似度・ガスケット輪郭のどちらの追跡方式でも表示され、Interactive Camera で登録位置を変更すると次のフレームで反映されます。レーザー位置が未登録の場合は表示されません。このマークは表示専用で、保存する参照写真や画像解析には含まれません。
 
 ## 位置設定画面でステージを動かす
 
-**Manual sample movement** から、参照写真の撮影位置やルビー位置を調整できます。
+**Manual sample movement** のパルス指定による相対移動と、ライブ画像の右クリックメニューから、参照写真の撮影位置やルビー位置を調整できます。
 
-- **Enable Click-to-Move** をオンにし、移動先を **Centre of the image**、**Laser spot**、**X-ray beam** から選びます。ライブ画像を左クリックすると、その試料点が選んだ位置へ来るよう Ch4/Ch5 を動かします。初期状態はオフです。クリック移動には Interactive Camera の較正が必要です。
+- ライブ画像を右クリックし、**Move here to:** から **Laser position**、**X-ray centre**、**Image centre** を選ぶと、その試料点が選んだ位置へ来るよう Ch4/Ch5 を動かします。未登録のレーザー・X 線位置は選べません。左クリックでは移動しません。クリック移動には Interactive Camera の較正が必要です。
 - **Ch3/Ch4/Ch5** の入力は移動量（整数パルス）です。**− / +** でその軸を相対移動します。較正やカメラ画像がなくても、ステージが接続されていれば使えます。
 - **Speed** はクリック移動と相対移動に共通です。初期値は **M** です。
 - **Stop movement** はこの画面からの移動を停止し、停止確認を待ちます。
@@ -26,6 +30,10 @@ IC と共通の移動処理を使い、他の画面やシーケンスがステ�
 
 X 線位置の有効性チェックは Ch6/Ch8 と画像寸法を対象とします。Ch7 を動かしてフォーカスを調整しても、登録した X 線位置は無効になりません。IC・位置設定画面・ES の追従／ルビー位置合わせで共通です。Ch7 の登録時の値は保存データに残りますが、位置の一致判定には使いません。
 
+## 参照画像の撮影
+
+**Take a reference image here** で、現在のカメラ画像と停止中の Ch3/Ch4/Ch5 を記録します。両方の追跡方式で同じボタン名です。画像類似度方式では、このボタンを **Confirm current position against saved XRD photo** より先（左側）に表示します。新しい参照画像を撮影すると、旧参照画像に対するルビー位置の差分は消去されます。
+
 ## Interactive Camera の設定を引き継ぐ
 
 Interactive Camera の **Sample Tracking (Gasket Detection)** タブで準備したガスケット追従の設定は、**Sample Positions** パネルの **Import from Interactive Camera** で引き継げます。**Set up sample positions…** の隣にあります。
@@ -36,7 +44,7 @@ Interactive Camera の **Sample Tracking (Gasket Detection)** タブで準備し
 - ルビー位置（ガスケット中心からのオフセット）
 - **Gasket tolerance**、**Average frames**、**Allow uniform ellipse scaling** の値
 
-押すと確認の後、現在の参照写真・輪郭・試料位置・ルビー位置が置き換わり、**Position tracking** が **Gasket outline (Beta)** になります。シーケンス実行中は使えません。Interactive Camera 側で参照写真がない、輪郭が別の写真に対して付けられている、試料位置が未設定、または保存値が正しくない場合は、理由を表示して何も変更しません。すべての値を確認してから一度に置き換えるため、一部だけが変わることはありません。
+押すと確認の後、現在の参照写真・輪郭・試料位置・ルビー位置が置き換わり、**Position tracking** が **Gasket detection** になります。シーケンス実行中は使えません。Interactive Camera 側で参照写真がない、輪郭が別の写真に対して付けられている、試料位置が未設定、または保存値が正しくない場合は、理由を表示して何も変更しません。すべての値を確認してから一度に置き換えるため、一部だけが変わることはありません。
 
 引き継いだ後の設定は Scheduler 側で別に保存されます。どちらかで設定を変えても、もう一方には反映されません。
 

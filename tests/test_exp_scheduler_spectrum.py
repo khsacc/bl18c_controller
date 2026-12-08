@@ -31,6 +31,8 @@ from utils.stage.control_stage_sim import PM16CControllerSim
 
 class SpectrumActionTests(unittest.TestCase):
     def _quality_runner(self, save_dir, *, settings_overrides=None):
+        if Path(save_dir) == Path("."):
+            save_dir = self.enterContext(tempfile.TemporaryDirectory())
         ctrl = PM16CControllerSim()
         ctrl.connect()
         self.addCleanup(ctrl.disconnect)
@@ -409,12 +411,44 @@ class SpectrumActionTests(unittest.TestCase):
             self.assertFalse((save_dir / "run_ruby_master_summary.csv").exists())
             self.assertEqual(int(ctrl.get_ch_pos(4)), 20000)
 
-    def test_unsaved_ruby_measurement_does_not_create_master(self):
+    def test_passed_only_ruby_measurement_creates_files_and_masters(self):
         with tempfile.TemporaryDirectory() as temporary:
             runner, _ = self._quality_runner(temporary)
             runner._do_take_spectrum(TakeSpectrumAction(save=False), 0)
-            self.assertFalse(Path(temporary, "spectrum", "run_ruby_master_all_files.csv").exists())
-            self.assertFalse(Path(temporary, "spectrum", "run_ruby_master_summary.csv").exists())
+            self.assertTrue(Path(temporary, "spectrum", "run_ruby_master_all_files.csv").exists())
+            self.assertTrue(Path(temporary, "spectrum", "run_ruby_master_summary.csv").exists())
+
+    def test_save_flag_filters_rejected_attempts_but_never_search_spectra(self):
+        for save_failed in (False, True):
+            with self.subTest(save_failed=save_failed), tempfile.TemporaryDirectory() as temporary:
+                runner, _ = self._quality_runner(temporary)
+                qualities = [
+                    SpectrumQuality(False, False, fit_error="fit failed"),
+                    SpectrumQuality(True, True, r_squared=0.99),
+                    SpectrumQuality(False, True, r_squared=0.5),
+                    SpectrumQuality(False, True, r_squared=0.99),
+                ]
+                with patch.object(runner_module, "assess_spectrum", side_effect=qualities):
+                    runner._do_take_spectrum(TakeSpectrumAction(
+                        save=save_failed, search_best_position_nearby=True,
+                        search_channels=(4,), search_when="on_low_quality",
+                    ), 0)
+                directory = Path(temporary, "spectrum")
+                paths = sorted(directory.glob("*.npz"))
+                expected = ["fit_failed", "saturated", "quality_low", "passed"] if save_failed else ["passed"]
+                self.assertEqual(len(paths), len(expected))
+                for path, outcome in zip(paths, expected):
+                    with np.load(path) as data:
+                        self.assertEqual(str(data["quality_outcome"]), outcome)
+                    self.assertTrue(path.with_suffix(".csv").exists())
+                    self.assertTrue(path.with_suffix(".png").exists())
+                with (directory / "run_ruby_master_all_files.csv").open(newline="", encoding="utf-8-sig") as handle:
+                    rows = list(csv.DictReader(handle))
+                self.assertEqual([row["quality_outcome"] for row in rows], expected)
+                with (directory / "run_ruby_master_summary.csv").open(newline="", encoding="utf-8-sig") as handle:
+                    row = next(csv.DictReader(handle))
+                self.assertEqual(row["ruby_01_attempt"], "4")
+                self.assertEqual(row["ruby_01_quality_outcome"], "passed")
 
     def test_quality_and_saturation_bounds_end_with_error(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -432,6 +466,16 @@ class SpectrumActionTests(unittest.TestCase):
             self.assertEqual(int(ctrl.get_ch_pos(4)), 20000)
             self.assertEqual(runner._logger.science, [])
             self.assertEqual(len([line for line in runner._logger.ops if "outcome=saturated" in line]), 4)
+            self.assertFalse(list(Path(temporary, "spectrum").glob("*")))
+
+    def test_passed_only_save_failure_still_returns_to_xrd(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            runner, ctrl = self._quality_runner(temporary)
+            with patch.object(runner_module.np, "savez_compressed", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    runner._do_take_spectrum(TakeSpectrumAction(save=False), 0)
+            self.assertEqual(int(ctrl.get_ch_pos(4)), 20000)
+            self.assertEqual(runner._logger.science, [])
 
     def test_nearby_grid_default_and_per_axis_step(self):
         action = TakeSpectrumAction(search_best_position_nearby=True, search_channels=(3, 4, 5))
@@ -1022,7 +1066,9 @@ class SpectrumActionTests(unittest.TestCase):
             ),
         )
 
+        run_directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         class Logger:
+            run_dir = run_directory
             def __init__(self):
                 self.ops = []
                 self.science = []

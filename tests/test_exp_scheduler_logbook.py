@@ -167,7 +167,7 @@ class LogbookTests(unittest.TestCase):
         self.assertEqual(record["end"]["temperature_b_K"],204.)
         self.assertEqual(runner.notebook.steps[0]["status"],"completed")
 
-    def test_simulated_ruby_retries_omit_rejected_attempt_and_save_off_still_records(self):
+    def test_simulated_ruby_retries_omit_rejected_attempt_and_passed_only_records_file(self):
         from apps.exp_scheduler.spectrum_quality import SpectrumQuality
         helper=spectrum_tests.SpectrumActionTests()
         self.addCleanup(helper.doCleanups)
@@ -182,7 +182,7 @@ class LogbookTests(unittest.TestCase):
             self.assertEqual(len(entries),1)
             self.assertEqual(entries[0]["r_squared"],.99)
             self.assertEqual(entries[0]["peak_nm"],694.2)
-            self.assertEqual(entries[0]["file"],"")
+            self.assertTrue(Path(entries[0]["file"]).is_file())
 
     def test_render_multipage_repeat_headers_and_keep_conditions_separate(self):
         book=self.book()

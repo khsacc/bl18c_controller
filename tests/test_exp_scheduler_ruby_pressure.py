@@ -254,6 +254,8 @@ class RubyPressureRunnerTests(unittest.TestCase):
         self.assertIn("pressure_stop_triggered=true", runner._logger.science[-1][1]["note"])
 
     def _runner(self, settings, lakeshore=None, run_dir=None):
+        if run_dir is None:
+            run_dir = Path(self.enterContext(tempfile.TemporaryDirectory()))
         ctrl = PM16CControllerSim()
         ctrl.connect()
         self.addCleanup(ctrl.disconnect)

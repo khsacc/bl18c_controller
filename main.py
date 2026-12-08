@@ -33,6 +33,7 @@ from apps.PACE5000.pace5000_readings_api import Pace5000ReadingsServer
 from apps.LakeShore335.lakeshore335_backend import LakeShore335Backend, DEFAULT_GPIB_ADDRESS
 from apps.LakeShore335.lakeshore335_app import LakeShore335Window
 from apps.LakeShore335.lakeshore335_readings_api import LakeShore335ReadingsServer
+from utils.instrument_sim import Pace5000BackendSim, Keithley2000ReaderSim
 from apps.Rad_icon_2022.radicon_backend import RadiconBackend, RadiconBackendSim, RADICON_SERVER, RADICON_DEVICE, RADICON_CCF
 from apps.Rad_icon_2022.radicon_ui import RadiconWindow
 from apps.dac_scan.dac_scan_app import DacScanWindow
@@ -162,7 +163,9 @@ class ModeSelectorLauncher(QMainWindow):
         self._connect_stage_controller()
         if self._debug:
             self._connect_radicon_sim()
+            self._connect_pace5000_sim()
             self._connect_lakeshore_sim()
+            self._connect_keithley_sim()
         QTimer.singleShot(0, self._start_gpib_detection)
 
         if self._ring_bridge is not None:
@@ -261,6 +264,24 @@ class ModeSelectorLauncher(QMainWindow):
         ):
             action.setEnabled(False)
 
+    def _connect_pace5000_sim(self):
+        backend = Pace5000BackendSim()
+        backend.connect_device()
+        self.pace5000_backend = backend
+        self._start_pace_readings_server()
+        self.pace5000_cb.setChecked(True)
+        self._set_pace5000_status("● Simulation", "orange")
+        self.btn_pace5000.setEnabled(True)
+        self._sync_interactive_camera_sample_environment()
+        self._sync_radicon_sample_environment()
+
+    def _connect_keithley_sim(self):
+        self.keithley_reader = Keithley2000ReaderSim()
+        self.keithley_cb.blockSignals(True)
+        self.keithley_cb.setChecked(True)
+        self.keithley_cb.blockSignals(False)
+        self._set_keithley_status("● Simulation", "orange")
+
     def _connect_lakeshore_sim(self):
         backend = LakeShore335Backend(simulate=True)
         backend.connect()
@@ -269,6 +290,8 @@ class ModeSelectorLauncher(QMainWindow):
         self.lakeshore_cb.setChecked(True)
         self._set_lakeshore_status("● Simulation", "orange")
         self.btn_lakeshore.setEnabled(True)
+        self._sync_interactive_camera_sample_environment()
+        self._sync_radicon_sample_environment()
 
     def _connect_radicon_sim(self):
         backend = RadiconBackendSim()
@@ -660,6 +683,9 @@ class ModeSelectorLauncher(QMainWindow):
     def _on_pace5000_toggled(self, checked: bool):
         if self._refuse_connection_change(self.pace5000_cb):
             return
+        if checked and self._debug:
+            self._connect_pace5000_sim()
+            return
         if checked:
             ip = self.pace5000_ip_input.text().strip()
             self._set_pace5000_status("Connecting…", "gray")
@@ -740,6 +766,9 @@ class ModeSelectorLauncher(QMainWindow):
     def _on_lakeshore_toggled(self, checked: bool):
         if self._refuse_connection_change(self.lakeshore_cb):
             return
+        if checked and self._debug:
+            self._connect_lakeshore_sim()
+            return
         if checked:
             try:
                 import pyvisa
@@ -818,6 +847,9 @@ class ModeSelectorLauncher(QMainWindow):
         if self._refuse_connection_change(self.keithley_cb):
             return
         checked = self.keithley_cb.isChecked()
+        if checked and self._debug:
+            self._connect_keithley_sim()
+            return
         if checked:
             if not _KEITHLEY_AVAILABLE:
                 QMessageBox.critical(self, tr("Keithley 2000 Error"),

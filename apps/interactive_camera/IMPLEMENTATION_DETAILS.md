@@ -50,6 +50,13 @@ registration controls are disabled while busy. The dialog clears unavailable
 camera frames and excludes letterboxing from click coordinates. No camera or
 controller ownership is transferred by manual movement.
 
+Sample Positions exposes only pulse-based Ch3/4/5 relative moves, speed and
+Stop in its manual movement group. Right-clicking valid live image pixels opens
+**Move here to:** with **Laser position**, **X-ray centre** and **Image centre**;
+unregistered targets are disabled. Left-clicking never moves the stage.
+Both tracking methods label reference capture **Take a reference image here**;
+in similarity mode this precedes confirmation against the saved photo.
+
 ## X-ray beam position (`xray_beam.py`)
 
 **Remember this position as → X-ray beam position** writes

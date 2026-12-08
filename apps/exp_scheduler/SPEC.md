@@ -174,6 +174,11 @@ take_xrd(
 6. Ch11 を θ=0° へ絶対値移動し、停止を待機
 7. ステップ完了
 
+XRD Settings 内は見出し付きの5つの枠に分ける：**Acquisition**（露光時間）、
+**Data correction**（画像反転・dark/defect補正）、**File saving**（TIFF名のsuffix）、
+**Oscillation**（Ch11揺動）、**1D reduction**（積分・マスク・1D保存・PDIndexer転送）。
+揺動と1D reductionの詳細設定は、それぞれの有効化チェックに応じて表示する。
+
 パラメータは `GlobalXrdSettings`（XRD Settings パネル）でグローバルデフォルトを設定でき、  
 `TakeXrdAction` の per-step フィールドで上書き可能（`None` = グローバル設定を継承）。
 保存ファイルの prefix は実行開始時の Run name + `_XRD` に固定する。
@@ -207,14 +212,16 @@ Visual エディターの新規ステップ候補には表示しない。
 
 ### カメラ — Compound
 
-#### Gasket outline tracking (Beta)
+#### Gasket detection tracking
 
-The Sample Positions panel selects the existing image similarity method or
-**Gasket outline (Beta)** for both sample following and XRD image alignment
-before ruby acquisition. **Gasket tolerance (µm)** and **Average frames (Beta)** are
-shown only while the beta method is selected. For the beta method, open **Set
+The Sample Positions panel defaults to **Gasket detection** when no tracking
+method is saved, with **Image similarity** available as an alternative. Both
+are supported methods, without Beta/current labels; saved selections are restored.
+The selected method is used for both sample following and XRD image alignment
+before ruby acquisition. **Gasket tolerance (µm)** and **Average frames** are
+shown only while gasket detection is selected. For gasket detection, open **Set
 up sample positions…**, which proceeds in order: (1) capture the XRD reference
-photo (or keep the saved one), (2) use **Mark gasket outline (Beta)** to mark the
+photo (or keep the saved one), (2) use **Mark gasket outline** to mark the
 rim and choose either the detected gasket centre as the sample position or a
 point manually on the reference photo, then (3) record ruby positions. The
 manual choice reveals a **Place sample centre** button and requires a click on
@@ -230,7 +237,7 @@ over the setup saved by Interactive Camera's Sample Tracking (Gasket
 Detection) tab (`apps/interactive_camera/gasket_setup.py`): reference photo,
 gasket outline, sample point and mode, capture position and ruby positions
 (gasket-centre offsets), with its gasket tolerance, average frames and scaling
-settings, and selects Gasket outline (Beta). It asks for confirmation, refuses
+settings, and selects Gasket detection. It asks for confirmation, refuses
 during a run, and refuses a setup without a readable photo, an outline whose
 digest matches it, or a sample position, or with any invalid saved value
 (`gasket_setup.sample_positions_result()` validates everything before the
@@ -255,7 +262,7 @@ Positions and Mark gasket outline dialogs and the diagnostic overlay
 (`gasket_overlay.py`) are shared the same way. The detector tracks annular image gradients, so the interior
 may be brighter or darker than the surrounding sample. It rejects weak,
 incomplete, or geometrically inconsistent rims.
-**Allow uniform ellipse scaling (Beta)** in Sample Positions permits a bounded
+**Allow uniform ellipse scaling** in Sample Positions permits a bounded
 common radius change of ±20% while preserving the marked aspect ratio. It is
 off by default for saved sequences without this setting. The detected centre
 still drives alignment; the detected radii are shown in the diagnostic overlay.
@@ -264,7 +271,7 @@ Validation warns when a sequence combines ruby-guided compression with sample
 following in this method while uniform scaling is off, because a substantial
 change in aperture diameter may cause following to fail.
 
-During beta sample following, Scheduler Monitor scans live frames in a worker
+During gasket sample following, Scheduler Monitor scans live frames in a worker
 thread and draws the cyan
 reference and detected green ellipse on the exact frame that was analysed,
 with centre offset, score, rim coverage, residual, or a failure reason. The
@@ -283,8 +290,8 @@ it returns to the plain live image. Detection also ends when a sequence starts
 (the button is disabled throughout execution), when the gasket settings
 change, or when the live image is switched off. It never moves the stage.
 
-The runner uses the same detector for motion. **Average frames (Beta)** in
-Sample Positions selects 1–10 fresh camera frames (default 5). For each beta
+The runner uses the same detector for motion. **Average frames** in
+Sample Positions selects 1–10 fresh camera frames (default 5). For each gasket
 position measurement, it detects each frame individually and averages the
 coherent centres and scores. A strict majority of detections must agree within
 a detector-coherence radius equivalent to 12 px of their median; this threshold
@@ -351,7 +358,7 @@ following.
 ##### Sample centre on the X-ray beam
 
 The beta target is the X-ray beam, not the reference location. In
-**Mark gasket outline (Beta)**, choose manual sample positioning, press
+**Mark gasket outline**, choose manual sample positioning, press
 **Place sample centre** and click the sample; manual sample selection requires
 both the rim and this point (`GlobalFollowSettings.gasket_sample_point`,
 reference-image pixels). The
@@ -378,7 +385,7 @@ reference image size (Ch6/Ch8 are checked only at run time). Detection
 searches around `T` first, then the last detected centre, then the reference
 location (`detect_gasket_hole_near`).
 
-Ruby Ch4/Ch5 offsets for the beta method are relative to the stage position
+Ruby Ch4/Ch5 offsets for gasket detection are relative to the stage position
 that puts the *gasket centre* on the beam (`ruby_offset_origin =
 "gasket_centre"`); Ch3 stays relative to the XRD Ch3. Re-marking the sample
 therefore keeps ruby positions valid. Sample Positions computes this origin from
@@ -435,7 +442,7 @@ follow_sample_position(
 ```
 
 事前撮影は Global Settings の **Sample Positions > Set up sample positions…**
-内で行う。ダイアログの **Use current position as XRD (capture photo)** は
+内で行う。ダイアログの **Take a reference image here** は
 カメラ画像と停止中の Ch3/4/5 位置を同時に記録し、追従とルビー位置合わせに共通の
 参照画像パスを更新する。interactive_camera が開いている場合はフレームを借用し、
 閉じている場合はダイアログがカメラを開く。
@@ -1804,7 +1811,7 @@ The rightmost column of the scheduler window (separated from the Visual/Script t
 
 `take_spectrum(position_name="Default", all_positions=False, exposure_time_s=None,
 save=True, prefix="spectrum", search_best_position_nearby=False,
-search_when="always")` measures ruby fluorescence and can save the
+search_when="always")` measures ruby fluorescence and saves quality-passed
 acquired 1-D spectra from FluoRaPressée. `position_name` selects one of the
 registered offsets. `exposure_time_s` defaults to Global Settings
 when omitted; the global exposure default is 0.1 s. Each exposure must be
@@ -1827,10 +1834,11 @@ Windows禁止文字を `_` に置換し、前後の空白・ドットを除き�
 
 ### ルビー測定のマスター CSV
 
-`take_spectrum(save=True)` で NPZ とスペクトル CSV を保存できた試行ごとに、
+`take_spectrum` で NPZ とスペクトル CSV を保存できた試行ごとに、
 同じ `spectrum/` ディレクトリの `<Run name>_ruby_master_all_files.csv` に 1 行追記する。
 再試行で保存された低品質・飽和・フィット失敗の試行も記録し、`quality_outcome`
-で区別する。`save=False` または保存前に取得が失敗した場合は行を追加しない。
+で区別する。`save=False` のときは品質基準を満たした試行だけを保存・記録する。
+保存前に取得が失敗した場合は行を追加しない。
 既存ファイルの列が異なる場合は追記せず、測定ステップをエラーにする。
 
 XRD マスターの時刻、Ch3/4/5/7/9 パルス、開始・終了ガス圧、開始・終了・平均温度と
@@ -1854,11 +1862,11 @@ XRD マスターの時刻、Ch3/4/5/7/9 パルス、開始・終了ガス圧、�
 または一方でも有限な非負の数値でない場合は、内訳の 2 列をともに空欄にする
 （圧力の有効性には影響しない）。
 
-同じディレクトリの `<Run name>_ruby_master_summary.csv` は `take_spectrum(save=True)`
+同じディレクトリの `<Run name>_ruby_master_summary.csv` は `take_spectrum`
 の実行 1 回につき 1 行を記録する。`all_positions=True` の複数ルビーも 1 行に
 まとめ、各ルビーについて品質判定 `passed`（飽和・フィット・R² 基準を通過）
-となった最終試行のみを掲載する。再試行を含む全試行は従来どおり
-`<Run name>_ruby_master_all_files.csv` と各スペクトルファイルに残す。保存しない実行、または
+となった最終試行のみを掲載する。`save=True` のときは再試行を含む全試行を
+`<Run name>_ruby_master_all_files.csv` と各スペクトルファイルに残す。
 取得試行のマスター行が 1 行も追加される前に失敗した実行には行を追加しない。
 
 列順は共通情報・平均・ルビー別データとする。共通情報は
@@ -1897,8 +1905,7 @@ Follow Settings は Sample Positions の既存項目に続く内側のパネル�
 両方の追跡方式で `MarksFileCache` と `draw_laser_spot` を使用し、保存位置の変更は
 次のフレームで反映する。描画は表示用コピーだけに行い、参照写真・画像解析には含めない。
 
-1. コントローラ本体を手動操作して XRD 位置へ移動し、停止後に **Use current
-   position as XRD** を選ぶ。Ch3/4/5 の位置をその場で照会し、写真を保存して
+1. コントローラ本体を手動操作して XRD 位置へ移動し、停止後に **Take a reference image here** を選ぶ。Ch3/4/5 の位置をその場で照会し、写真を保存して
    以後の画像認識・sample following の基準画像にする。保存済みの基準画像を
    再利用する場合は、その画像とライブ画像の一致（各軸 2 pixel 以内）を確認し、
    現在の Ch3/4/5 を XRD 位置として読み取る。この操作では写真とルビー差分を保持する。
@@ -1908,10 +1915,13 @@ Follow Settings は Sample Positions の既存項目に続く内側のパネル�
    複数の名前付きルビー位置を追加・削除できる。
 
 小ウィンドウの **Manual sample movement** は IC と共通の
-`apps/interactive_camera/manual_stage_moves.py` を使う。初期値 OFF の
-**Enable Click-to-Move** と移動先（画像中心・レーザー位置・X 線位置）、
-Ch3/4/5 の整数パルス入力と ± ボタン、L/M/H 速度（既定 M）、
-**Stop movement** を備える。余白クリックやライブ画像のない状態では移動しない。
+`apps/interactive_camera/manual_stage_moves.py` を使う。
+Ch3/4/5 の整数パルス入力と ± ボタンによる相対移動、L/M/H 速度（既定 M）、
+**Stop movement** を備える。クリック移動は画像上の右クリックメニュー
+**Move here to:** から **Laser position**・**X-ray centre**・**Image centre** を選ぶ。
+未登録のレーザー・X 線位置は選べず、左クリック・余白クリックやライブ画像のない状態では移動しない。
+参照撮影ボタンは両方式で **Take a reference image here** とし、
+類似度方式では保存済み画像との確認ボタンより先に表示する。
 クリック移動には較正を要し、X 線位置へは登録時の画像寸法と Ch6/8 が一致する場合のみ動かす。Ch7 の変更は許可する。
 移動はワーカーで motion lease を取得し、既存の移動制約・soft limit を適用する。
 停止確認・LOC 復帰後に操作権を解放し、途中エラーは通常停止と停止確認を行う。
@@ -2020,8 +2030,9 @@ halves exposure.
 
 Each final acquisition attempt, including failures, saves `x`, `y_raw`,
 `y`, fit metadata, quality outcome, R², EM Gain, exposure, accumulation count and
-both stage positions to a distinct compressed NPZ file when saving is enabled.
-Failures are also logged when saving is disabled. On success the runner
+both stage positions to a distinct compressed NPZ file when `save=True`.
+With `save=False`, only quality-passed attempts are saved; failures are still
+logged. Nearby-search spectra are never saved. On success the runner
 returns Ch3/4/5 to the absolute positions captured immediately before ruby
 image alignment, verifies all three position readbacks, then resumes following.
 An all-position measurement moves directly between rubies and returns only
@@ -2039,12 +2050,20 @@ automatic return motion. ROI and calibration are unchanged.
 With `search_best_position_nearby=True`, `search_when="always"` scans around
 the named ruby position before the final fitted exposure. This is also the
 meaning of existing saved sequences that only contain the search boolean.
+Ruby Fluorescence Settings contains five groups: **Exposure and saving**
+(exposure, filename suffixes, EM Gain and accumulation limits), **Fitting and
+quality** (fit function, background and minimum R²), **Nearby search**,
+**Stage movement** (speed, default M, and settle time), and **Pressure Calculation**.
+Global nearby search defaults to enabled with `search_when="on_low_quality"`.
+When disabled, its timing, axis selections, ranges and step inputs are greyed
+out without clearing their values. Saved explicit settings are restored.
 Ruby Fluorescence Settings also stores default nearby-search enablement,
 timing, axes, full ranges and per-channel steps. `use_global_search=True` in either ruby step
 uses those defaults; otherwise the step's own search fields apply. Old saved
 steps load with `use_global_search=False` and retain their original search
 behaviour. The Visual Add Step form exposes the same choice for ordinary ruby
-measurement and ruby-guided compression. New ordinary ruby steps default to
+measurement and ruby-guided compression. New ordinary ruby steps and all four
+ruby-guided pressure steps default to
 `use_global_search=True`; editing a saved step keeps its stored choice.
 With `search_when="on_low_quality"`, the step first acquires a fitted
 spectrum at the registered ruby position. If the fit fails or its R² is below the
@@ -2054,7 +2073,8 @@ initial spectrum passes, it is the final result and no grid scan is made.
 Saturation is handled by exposure halving before this quality decision.
 After the one grid scan, further fit failures use the bounded EM Gain and
 accumulation retries without repeating the grid. The initial spectrum and
-subsequent final attempts are saved separately when saving is enabled.
+subsequent final attempts are saved separately when `save=True`; with
+`save=False`, only the quality-passed attempt is saved.
 `search_channels=(4, 5)` is the
 default; any nonempty subset of Ch3/Ch4/Ch5 can be selected. Each channel has
 its own full-width `search_range_chN_um` (default 10 µm, ±5 µm) and
@@ -2195,14 +2215,30 @@ the subsequent pressure state. Because ruby measurements are discrete, this
 condition is not a continuous pressure limit and cannot guarantee stopping
 at the exact threshold.
 
+The ordinary `take_spectrum` Add/Edit Step form has two groups, in order:
+**Ruby measurement settings** (file saving, ruby selection, all-position
+measurement, exposure, maximum EM Gain and nearby search) and
+**Pressure-based sequence stop** (stop enablement, target pressure, tolerance
+and its explanatory note). This grouping preserves values, validation and
+execution.
+
 #### Compress to target pressure using ruby
 
-ルビーを用いた圧力制御4コマンド（絶対圧／相対圧の加圧・減圧）は、既定で個別の
-スペクトルファイルを保存しません。必要なステップだけ **Save full spectrum to file** を
-ONにするか、DSLで `save=True` を指定してください。ONの場合は再試行を含む各測定の
-NPZ・CSV・PNGとルビーマスターCSVを保存します。OFFでも圧力制御・モニター表示・
-実行ログへの記録は継続します。通常の `take_spectrum()` は従来どおり保存ONが既定です。
-JSONの明示的な `save` は維持し、省略時は圧力制御コマンドではOFFとします。
+The Add/Edit Step forms for all four ruby-guided pressure actions group
+their fields, in order, into **Target sample pressure** (target, or relative
+change and sample-pressure limit), **PACE5000 settings** (gas increment,
+unit, stabilisation duration, gas-pressure limit, slew rate and arrival
+tolerance), and **ruby measurement settings** (file saving, ruby position,
+exposure, maximum EM Gain and nearby search). Grouping changes only the
+layout; values, validation and execution are unchanged.
+
+ルビーを用いた圧力制御4コマンド（絶対圧／相対圧の加圧・減圧）では、品質基準
+（フィット成功・飽和なし・R²）を満たしたスペクトルのNPZ・CSV・PNGを常に保存します。
+**Save spectra that fail quality checks too**（DSLの `save=True`）をONにすると、
+基準未達の試行も保存します。近傍探索の各点のスペクトルは保存しません。
+マスターCSVには保存した試行を記録します。チェックの既定値は圧力制御ではOFF、
+通常の `take_spectrum()` ではONです。JSON・DSLの `save` の名前と真偽値は維持し、
+保存済みの `save=False` も「基準を満たしたスペクトルのみ保存」の意味になります。
 
 
 Visual Editor > Add Step > PACE5000 offers **Compress to target pressure using
@@ -2482,7 +2518,7 @@ Run 終了・停止・エラー後、既存の `<Run name>_run_log.pdf` を維�
   操作ごとに薄い水平線で区切り、長い操作の改ページ時には左欄の時刻を繰り返す。
   自動加減圧のルビー表内の各測定時刻は維持し、通常のtake_spectrumでは時刻列を省く。条件PDFは従来の全幅表示のままとする。
 - runner が各展開済みステップの開始・終了と採用測定値を保持する。
-  保存OFFでも測定値を保持し、ファイル欄は `Not saved` とする。R²不足・飽和・フィット失敗の
+  基準未達試行の保存OFFでも採用スペクトルを保存し、測定値とファイル名を保持する。R²不足・飽和・フィット失敗の
   不採用試行はログブックに載せない。未完了操作・条件停止・エラーは明記する。
 - PDF は `QThread.finished` 後、既存のモニター・ウィンドウ復帰処理の後にGUIスレッドで生成する。
   PDF用に装置への照会・移動を追加しない。環境値は既存キャッシュ、リング情報は既存のXRD前後の

@@ -24,8 +24,8 @@ from apps.interactive_camera.gasket_mark_dialog import GasketMarkDialog
 from PyQt6.QtCore import QThread, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QSpinBox, QVBoxLayout,
+    QComboBox, QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QMenu, QMessageBox, QPushButton, QSpinBox, QVBoxLayout,
 )
 
 
@@ -104,11 +104,11 @@ class _FrameStore:
 
 
 class _PositionImage(QLabel):
-    clicked = pyqtSignal(object)
+    right_clicked = pyqtSignal(object)
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(event.position())
+        if event.button() == Qt.MouseButton.RightButton:
+            self.right_clicked.emit(event.position())
         super().mousePressEvent(event)
 
 
@@ -164,7 +164,8 @@ class SamplePositionsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         self.image_label = _PositionImage("Waiting for microscope camera…")
-        self.image_label.clicked.connect(self._click_move)
+        self.image_label.right_clicked.connect(self._show_move_menu)
+        self.image_label.setToolTip("Right-click the image to move a sample point.")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setMinimumHeight(300)
         self.image_label.setStyleSheet("background: #222; color: white")
@@ -177,7 +178,7 @@ class SamplePositionsDialog(QDialog):
         self.preview_button.clicked.connect(self._preview_reference)
         reference_row.addWidget(self.preview_button)
         layout.addLayout(reference_row)
-        method_name = "gasket outline (Beta)" if tracking_method == "gasket_beta" else "image similarity"
+        method_name = "gasket detection" if tracking_method == "gasket_beta" else "image similarity"
         message = (
             "Capture the reference photo with the stage stopped."
             if tracking_method == "gasket_beta" else
@@ -199,14 +200,12 @@ class SamplePositionsDialog(QDialog):
         self._build_move_controls(layout)
         self.current_label = QLabel("Current Ch3/4/5: waiting for stage monitor…")
         layout.addWidget(self.current_label)
-        self.capture_button = QPushButton(
-            "Capture reference photo at current position" if tracking_method == "gasket_beta"
-            else "Use current position as XRD (capture photo)")
+        self.capture_button = QPushButton("Take a reference image here")
         self.capture_button.clicked.connect(self._capture_xrd)
         if tracking_method != "gasket_beta":
             self.align_button = QPushButton("Confirm current position against saved XRD photo")
             self.align_button.clicked.connect(self._confirm_xrd)
-        self.mark_gasket_button = QPushButton("Mark gasket outline (Beta)…")
+        self.mark_gasket_button = QPushButton("Mark gasket outline…")
         self.mark_gasket_button.clicked.connect(self._mark_gasket)
         self.gasket_label = QLabel()
         if tracking_method == "gasket_beta":
@@ -232,8 +231,8 @@ class SamplePositionsDialog(QDialog):
                 "1. Capture the XRD reference photo, or confirm the current position "
                 "against the saved one."))
             row = QHBoxLayout()
-            row.addWidget(self.align_button)
             row.addWidget(self.capture_button)
+            row.addWidget(self.align_button)
             layout.addLayout(row)
             ruby_step = 2
         self.xrd_label = QLabel()
@@ -299,13 +298,6 @@ class SamplePositionsDialog(QDialog):
         group = QGroupBox("Manual sample movement")
         controls = QVBoxLayout(group)
         row = QHBoxLayout()
-        self.click_move_checkbox = QCheckBox("Enable Click-to-Move")
-        row.addWidget(self.click_move_checkbox)
-        self.move_target = QComboBox()
-        self.move_target.addItems(["Centre of the image", "Laser spot", "X-ray beam"])
-        self.move_target.setToolTip("Move the clicked sample point to this position.")
-        self.move_target.wheelEvent = lambda event: event.ignore()
-        row.addWidget(self.move_target)
         row.addWidget(QLabel("Speed:"))
         self.move_speed = QComboBox()
         self.move_speed.addItems(["L", "M", "H"])
@@ -314,7 +306,7 @@ class SamplePositionsDialog(QDialog):
         self.move_speed.wheelEvent = lambda event: event.ignore()
         row.addWidget(self.move_speed)
         controls.addLayout(row)
-        self._move_widgets = [self.click_move_checkbox, self.move_target, self.move_speed]
+        self._move_widgets = [self.move_speed]
         self.relative_steps = {}
         row = QHBoxLayout()
         for ch in (3, 4, 5):
@@ -365,9 +357,7 @@ class SamplePositionsDialog(QDialog):
         except Exception as exc:
             self._move_error(str(exc))
 
-    def _click_move(self, point):
-        if not self.click_move_checkbox.isChecked() or self._moves.busy:
-            return
+    def _image_source(self, point):
         pixmap = self.image_label.pixmap()
         if self._display_shape is None or pixmap is None or pixmap.isNull():
             return
@@ -378,14 +368,36 @@ class SamplePositionsDialog(QDialog):
         if not (0 <= x < size.width() and 0 <= y < size.height()):
             return
         height, width = self._display_shape[:2]
-        source = (x * width / size.width(), y * height / size.height())
+        return (x * width / size.width(), y * height / size.height())
+
+    def _show_move_menu(self, point):
+        if self.controller is None or self._moves.busy or self._image_source(point) is None:
+            return
+        menu = QMenu(self)
+        menu.addSection("Move here to:")
+        laser = menu.addAction("Laser position")
+        laser.setEnabled(self._marks.get()[1] is not None)
+        xray = menu.addAction("X-ray centre")
+        xray.setEnabled(self._xray_beam.get() is not None)
+        centre = menu.addAction("Image centre")
+        selected = menu.exec(self.image_label.mapToGlobal(point.toPoint()))
+        if selected in (laser, xray, centre):
+            self._click_move(point, selected.text())
+
+    def _click_move(self, point, target_name):
+        if self.controller is None or self._moves.busy:
+            return
+        source = self._image_source(point)
+        if source is None:
+            return
+        height, width = self._display_shape[:2]
         try:
             beam = None
-            if self.move_target.currentText() == "Laser spot":
+            if target_name == "Laser position":
                 _, target = self._marks.get()
                 if target is None:
                     raise ValueError("Register the laser position in Interactive Camera first.")
-            elif self.move_target.currentText() == "X-ray beam":
+            elif target_name == "X-ray centre":
                 beam = self._xray_beam.get()
                 if beam is None:
                     raise ValueError("Register the X-ray beam position in Interactive Camera first.")

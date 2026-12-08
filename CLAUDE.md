@@ -24,6 +24,7 @@ Most sub-apps also run standalone (`python apps/<app>/<file>.py`) and then creat
 - `PM16CController` (or `PM16CControllerSim` with `--debug`).
 - `CameraSession(0)` for the USB microscope, shared by Interactive Camera and the Experimental Scheduler — see [apps/interactive_camera/IMPLEMENTATION_DETAILS.md](apps/interactive_camera/IMPLEMENTATION_DETAILS.md).
 - PACE5000 / LakeShore 335 backends, including their local read-only JSON endpoints (ports 8766 / 8767; see each submodule's README).
+- With `--debug`, PACE5000, LakeShore 335 and Keithley start checked and connected to simulations, including after reconnecting via the launcher checkboxes. PACE5000 / Keithley adapters live in `utils/instrument_sim.py`; LakeShore uses its backend's `simulate=True`. The launcher owns their cleanup just as in normal mode.
 - `PdiService`, `SlackService`, and one STARS connection (below).
 
 **Injection pattern:** every sub-app window accepts optional `controller=` (likewise `pdi_service=` etc.). When injected, the window sets `self._owns_controller = False` and must not disconnect it on close; when omitted, it creates and owns its own. `PM16CControllerSim` has the exact same public interface.

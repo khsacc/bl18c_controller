@@ -734,6 +734,7 @@ class TakeSpectrumAction(Action):
     """Acquire ruby fluorescence at one or all registered XRD offsets."""
 
     TYPE = "take_spectrum"
+    # Quality-passed spectra are always saved; True also saves rejected attempts.
     save: bool = True
     prefix: str = field(default="spectrum", compare=False)  # legacy input only
     position_name: str = "Default"
@@ -787,7 +788,7 @@ class TakeSpectrumAction(Action):
 
     def to_dsl(self) -> str:
         parts = []
-        # Pressure-control subclasses default to no individual spectrum files.
+        # Pressure-control subclasses default to saving only quality-passed spectra.
         if self.save != type(self).save:
             parts.append(f"save={self.save}")
         if self.all_positions:

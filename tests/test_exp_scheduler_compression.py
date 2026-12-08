@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ast
 import os
+import tempfile
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -595,6 +597,7 @@ class CompressionTests(unittest.TestCase):
         )
         runner.science_events = []
         runner._logger = SimpleNamespace(
+            run_dir=Path(self.enterContext(tempfile.TemporaryDirectory())),
             log_ops=lambda *args: None,
             log_science=lambda *args, **kwargs: runner.science_events.append((args, kwargs)),
         )
@@ -877,6 +880,7 @@ class CompressionTests(unittest.TestCase):
             ),
         )
         runner._logger = SimpleNamespace(
+            run_dir=Path(self.enterContext(tempfile.TemporaryDirectory())),
             log_ops=lambda *args: None, log_science=lambda *args, **kwargs: None,
         )
         runner._baseline_pos = {ch: int(ctrl.get_ch_pos(ch)) for ch in (3, 4, 5)}
@@ -1106,7 +1110,7 @@ if __name__ == "__main__":
 
 
 class PressureControlSaveDefaultsTests(unittest.TestCase):
-    def test_all_four_commands_default_to_no_files_and_preserve_opt_in(self):
+    def test_all_four_commands_default_to_passed_only_and_preserve_opt_in(self):
         types = (
             (CompressToTargetPressureUsingRubyAction, {"compression": True}),
             (DecompressToTargetPressureUsingRubyAction, {"decompression": True}),
@@ -1127,7 +1131,7 @@ class PressureControlSaveDefaultsTests(unittest.TestCase):
                 page = _page_take_spectrum(("Ruby A",), **page_options)
                 self.addCleanup(page.widget.deleteLater)
                 checkbox = next(c for c in page.widget.findChildren(QCheckBox)
-                                if c.text() == "Save full spectrum to file")
+                                if c.text() == "Save spectra that fail quality checks too")
                 self.assertFalse(checkbox.isChecked())
                 self.assertFalse(page.build().save)
                 checkbox.setChecked(True)
@@ -1143,7 +1147,7 @@ class PressureControlSaveDefaultsTests(unittest.TestCase):
                     self.assertEqual(page.build().save, enabled)
                 self.assertIn("save=True", replace(default, save=True).to_dsl())
 
-    def test_ordinary_spectrum_still_defaults_to_saved_files(self):
+    def test_ordinary_spectrum_defaults_to_saving_failed_attempts_too(self):
         self.assertTrue(TakeSpectrumAction().save)
         compiled = DslCompiler().compile("take_spectrum()")
         self.assertTrue(compiled.ok, compiled.diagnostics)
