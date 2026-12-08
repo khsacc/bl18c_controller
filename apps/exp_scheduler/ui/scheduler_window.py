@@ -1941,6 +1941,8 @@ class ExperimentalSchedulerWindow(QMainWindow):
         )
         self._llm_panel.sequence_applied.connect(self._on_ai_sequence_applied)
         # Keep LlmPanel wired for future use without adding it to the GUI.
+        # A child omitted from the layout still appears when its parent is shown.
+        self._llm_panel.hide()
 
         # Auto-populate Script tab when user switches to it
         tabs.currentChanged.connect(self._on_tab_changed)

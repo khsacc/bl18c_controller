@@ -1022,7 +1022,7 @@ class GlobalLimits:
 
 - **タブ 1 — Visual（Mode 1）**：タイムラインウィジェット＋ステップ追加ボタン
 - **タブ 2 — Script（Mode 2）**：テキストエディタ＋「Validate」「Convert to Visual」ボタン＋「Automatically convert to Visual when switching tabs」チェックボックス（デフォルト ON）
-- **タブ 3 — AI Assist（将来）**：LLM パネル（現時点はスタブ、グレーアウト）
+- **AI Assist（将来）**：LLM パネルは内部で保持するが、タブには追加せず明示的に非表示にする。ウィンドウ左上の Run ボタン周辺にも表示しない。
 
 Mode 1 → Mode 2：タブ切り替え時に自動反映（`to_dsl()` を使い常時同期）。
 Mode 2 → Mode 1：チェックボックスが ON（デフォルト）なら Script タブから離れる際に自動的に
