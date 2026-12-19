@@ -85,6 +85,7 @@ from apps.interactive_camera.gasket_tracking import reference_digest
 from .timeline_widget import TimelineWidget
 from settings.notification_sound import play_current_sound
 from settings import online_spectrometer_prefs
+from settings.pages.detector_calibration import save_reduction_settings
 from utils.pdindexer import PdiService, Transport, Trigger
 from apps.Rad_icon_2022.reduction_controls import (
     FORMAT_LABELS, UNIT_LABELS, angle_limit_spin, bin_width_spin,
@@ -243,6 +244,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._step_started_at_for_slack: tuple[int, str] | None = None
         self._last_tab_index = 0
         self._xrd_inherited_defaults: dict[str, object] = {}
+        self._sequence_diamond_settings: tuple[bool, float] | None = None
         self._spectrum_xrd_reference: tuple[int, int] | None = None
         self._spectrum_target_reference: tuple[int, int] | None = None
         self._spectrum_offset: tuple[int | None, int | None] = (None, None)
@@ -1698,6 +1700,37 @@ class ExperimentalSchedulerWindow(QMainWindow):
         )
         self._xrd_1d_calibration_btn.clicked.connect(self._open_detector_calibration)
         one_d.addRow(self._xrd_1d_calibration_btn)
+        diamond_note = QLabel("Shared with Settings → XRD analysis.")
+        diamond_note.setWordWrap(True)
+        one_d.addRow(diamond_note)
+        self._xrd_1d_diamond_chk = QCheckBox("Diamond thickness correction")
+        one_d.addRow(self._xrd_1d_diamond_chk)
+        self._xrd_1d_diamond_spin = _no_wheel(QDoubleSpinBox())
+        self._xrd_1d_diamond_spin.setRange(0.0, 1000.0)
+        self._xrd_1d_diamond_spin.setDecimals(3)
+        self._xrd_1d_diamond_spin.setKeyboardTracking(False)
+        self._xrd_1d_diamond_spin.setSingleStep(0.1)
+        self._xrd_1d_diamond_spin.setSuffix(" mm")
+        self._xrd_1d_diamond_spin.setToolTip(
+            "Downstream diamond thickness added to the detector distance for 1D reduction."
+        )
+        one_d.addRow("Diamond thickness:", self._xrd_1d_diamond_spin)
+        self._xrd_1d_diamond_chk.toggled.connect(self._on_diamond_changed)
+        self._xrd_1d_diamond_spin.valueChanged.connect(self._on_diamond_changed)
+        self._xrd_1d_sequence_diamond = QWidget()
+        sequence_diamond_layout = QVBoxLayout(self._xrd_1d_sequence_diamond)
+        sequence_diamond_layout.setContentsMargins(0, 0, 0, 0)
+        self._xrd_1d_sequence_diamond_label = QLabel()
+        self._xrd_1d_sequence_diamond_label.setWordWrap(True)
+        sequence_diamond_layout.addWidget(self._xrd_1d_sequence_diamond_label)
+        self._xrd_1d_sequence_diamond_btn = QPushButton("Apply sequence diamond correction")
+        self._xrd_1d_sequence_diamond_btn.setToolTip(
+            "Replace the shared diamond correction settings with the loaded sequence's values."
+        )
+        self._xrd_1d_sequence_diamond_btn.clicked.connect(self._apply_sequence_diamond_settings)
+        sequence_diamond_layout.addWidget(self._xrd_1d_sequence_diamond_btn)
+        self._xrd_1d_sequence_diamond.hide()
+        one_d.addRow(self._xrd_1d_sequence_diamond)
         self._xrd_1d_binwidth_spin = bin_width_spin(0.005)
         one_d.addRow(QLabel("Angular resolution\n(deg/bin):"), self._xrd_1d_binwidth_spin)
         for name, label in (("min", "Min 2θ (°):"), ("max", "Max 2θ (°):")):
@@ -1762,6 +1795,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
 
     def _refresh_poni_status(self) -> None:
         state = self._ctx.poni_state
+        self._refresh_diamond_controls()
         if state is None or not state.is_calibrated():
             self._xrd_1d_poni_status.setText("No poni calibration registered")
             return
@@ -1769,6 +1803,66 @@ class ExperimentalSchedulerWindow(QMainWindow):
         self._xrd_1d_poni_status.setText(
             f"Registered: {path.name}" if path is not None else "In-session calibration registered"
         )
+
+    def _refresh_diamond_controls(self) -> None:
+        state = self._ctx.poni_state
+        for widget, value in (
+            (self._xrd_1d_diamond_chk, bool(getattr(state, "correct_diamond_thickness", False))),
+            (self._xrd_1d_diamond_spin, getattr(state, "diamond_thickness_mm", 0.0)),
+        ):
+            blocked = widget.blockSignals(True)
+            (widget.setChecked if isinstance(widget, QCheckBox) else widget.setValue)(value)
+            widget.blockSignals(blocked)
+        self._xrd_1d_diamond_chk.setEnabled(state is not None)
+        self._xrd_1d_diamond_spin.setEnabled(state is not None and self._xrd_1d_diamond_chk.isChecked())
+
+    def _set_shared_diamond_settings(self, enabled: bool, thickness_mm: float) -> None:
+        state = self._ctx.poni_state
+        if state is None or self.sequence_active:
+            self._refresh_diamond_controls()
+            return
+        state.set_diamond_correction(enabled, thickness_mm)
+        try:
+            save_reduction_settings(state)
+        except OSError as exc:
+            QMessageBox.warning(self, "Settings not saved",
+                                f"Diamond correction was updated, but could not be saved:\n{exc}")
+
+    def _on_diamond_changed(self, _value=None) -> None:
+        self._set_shared_diamond_settings(
+            self._xrd_1d_diamond_chk.isChecked(), self._xrd_1d_diamond_spin.value(),
+        )
+
+    def _set_sequence_diamond_settings(self, settings: dict | None) -> None:
+        """Offer saved values without changing the current shared settings."""
+        self._sequence_diamond_settings = None
+        settings = settings or {}
+        enabled = settings.get("instant1d_correct_diamond_thickness")
+        thickness = settings.get("instant1d_diamond_thickness_mm")
+        present = enabled is not None or thickness is not None
+        self._xrd_1d_sequence_diamond.setVisible(present)
+        if present:
+            try:
+                if enabled is None or thickness is None:
+                    raise ValueError("Incomplete diamond correction settings")
+                self._sequence_diamond_settings = GlobalXrdSettings(
+                    instant1d_correct_diamond_thickness=enabled,
+                    instant1d_diamond_thickness_mm=thickness,
+                ).diamond_correction(None)
+            except ValueError:
+                self._xrd_1d_sequence_diamond_label.setText("Loaded sequence: invalid diamond correction settings.")
+            else:
+                self._xrd_1d_sequence_diamond_label.setText(
+                    f"Loaded sequence: correction {'ON' if enabled else 'OFF'}; thickness {thickness:g} mm. "
+                    "Current shared settings are kept until applied."
+                )
+        self._xrd_1d_sequence_diamond_btn.setEnabled(
+            self._sequence_diamond_settings is not None and self._ctx.poni_state is not None
+        )
+
+    def _apply_sequence_diamond_settings(self) -> None:
+        if self._sequence_diamond_settings is not None:
+            self._set_shared_diamond_settings(*self._sequence_diamond_settings)
 
     def _open_detector_calibration(self) -> None:
         if self._main_window is not None:
@@ -1848,6 +1942,8 @@ class ExperimentalSchedulerWindow(QMainWindow):
             osc_dwell_ms=self._xrd_osc_dwell_spin.value(),
             osc_speed=osc_speed,
             instant1d_enabled=self._xrd_1d_chk.isChecked(),
+            instant1d_correct_diamond_thickness=getattr(self._ctx.poni_state, "correct_diamond_thickness", False),
+            instant1d_diamond_thickness_mm=getattr(self._ctx.poni_state, "diamond_thickness_mm", 0.0),
             instant1d_bin_width_deg=self._xrd_1d_binwidth_spin.value(),
             instant1d_find_spots_before_1d=self._xrd_1d_find_spots_chk.isChecked(),
             instant1d_mask_file=self._xrd_1d_mask_edit.text().strip() or None,
@@ -2784,6 +2880,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
 
         if seq.global_xrd is not None:
             self._xrd_dict_to_ui(seq.global_xrd)
+        self._set_sequence_diamond_settings(seq.global_xrd)
         self._shutter_dict_to_ui(seq.global_shutter or {})
         if seq.global_follow is not None:
             self._follow_dict_to_ui(seq.global_follow)
@@ -2898,6 +2995,8 @@ class ExperimentalSchedulerWindow(QMainWindow):
             "osc_dwell_ms":   g.osc_dwell_ms,
             "osc_speed":      g.osc_speed,
             "instant1d_enabled": g.instant1d_enabled,
+            "instant1d_correct_diamond_thickness": g.instant1d_correct_diamond_thickness,
+            "instant1d_diamond_thickness_mm": g.instant1d_diamond_thickness_mm,
             "instant1d_bin_width_deg": g.instant1d_bin_width_deg,
             "instant1d_find_spots_before_1d": g.instant1d_find_spots_before_1d,
             "instant1d_mask_file": g.instant1d_mask_file,
@@ -2938,7 +3037,11 @@ class ExperimentalSchedulerWindow(QMainWindow):
             if btn.text() == osc_speed:
                 btn.setChecked(True)
                 break
-        self._xrd_1d_chk.setChecked(bool(d.get("instant1d_enabled", False)))
+        state = self._ctx.poni_state
+        self._xrd_1d_chk.setChecked(bool(d.get(
+            "instant1d_enabled", state is not None and state.is_calibrated(),
+        )))
+        self._refresh_diamond_controls()
         self._xrd_1d_binwidth_spin.setValue(float(d.get("instant1d_bin_width_deg", 0.005)))
         self._xrd_1d_find_spots_chk.setChecked(
             d.get("instant1d_find_spots_before_1d", False) is True
@@ -3224,6 +3327,9 @@ class ExperimentalSchedulerWindow(QMainWindow):
 
     def _save_xrd_settings(self) -> None:
         settings = self._xrd_ui_to_dict()
+        # Shared reduction values have one persistent home in XRD analysis.
+        settings.pop("instant1d_correct_diamond_thickness", None)
+        settings.pop("instant1d_diamond_thickness_mm", None)
         for key, inherited_value in self._xrd_inherited_defaults.items():
             if settings[key] == inherited_value:
                 if key in ("dark_file", "defect_file"):

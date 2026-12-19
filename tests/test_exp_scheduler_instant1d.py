@@ -227,6 +227,267 @@ class SharedReductionTests(unittest.TestCase):
 
 
 class SchedulerReductionTests(unittest.TestCase):
+    def test_diamond_snapshot_uses_base_geometry_and_is_frozen_for_run(self):
+        from pyFAI.detectors import Detector
+        from pyFAI.integrator.azimuthal import AzimuthalIntegrator
+        from settings.poni_state import PoniState
+
+        state = PoniState()
+        state.update(AzimuthalIntegrator(
+            dist=0.2, poni1=0.0032, poni2=0.0032, wavelength=1e-10,
+            detector=Detector(pixel1=1e-4, pixel2=1e-4),
+        ))
+        state.set_diamond_correction(True, 1.0)
+        shared_ai = state.integration_ai
+        for enabled, thickness, expected in (
+            (None, None, 0.201), (True, 2.5, 0.2025), (False, 2.5, 0.2),
+        ):
+            with self.subTest(enabled=enabled):
+                runner = SequenceRunner(
+                    Sequence(actions=[]), DeviceContext(poni_state=state),
+                    global_xrd=GlobalXrdSettings(
+                        instant1d_enabled=True,
+                        instant1d_correct_diamond_thickness=enabled,
+                        instant1d_diamond_thickness_mm=thickness,
+                    ),
+                )
+                self.assertAlmostEqual(runner._poni_ai.dist, expected)
+                self.assertEqual(runner.notebook.diamond_mm,
+                                 None if enabled is False else thickness or 1.0)
+                self.assertEqual(runner.notebook.settings["detector_calibration"][
+                    "diamond_correction_enabled"], enabled is not False)
+                runner._logger = MagicMock()
+                profiles = []
+                runner.xrd_profile_ready.connect(lambda x, y, _: profiles.append((x, y)))
+                frame = np.ones((64, 64), dtype=np.uint16)
+                runner._run_instant1d(frame, None, 1000, 64)
+                reference = reduce_frame(runner._poni_ai, frame, 0.005)
+                np.testing.assert_allclose(profiles[0][0], reference.radial)
+                np.testing.assert_allclose(profiles[0][1], reference.intensity)
+                state.set_diamond_correction(True, 8.0)
+                self.assertAlmostEqual(runner._poni_ai.dist, expected)
+                state.set_diamond_correction(True, 1.0)
+                self.assertAlmostEqual(state.ai.dist, 0.2)
+                self.assertAlmostEqual(shared_ai.dist, 0.201)
+
+    def test_validation_rejects_invalid_diamond_overrides(self):
+        trace = ExecutionTrace.build([TakeXrdAction()])
+        ctx = DeviceContext(poni_state=SimpleNamespace(ai=FakeIntegrator(), is_calibrated=lambda: True))
+        for enabled, thickness in (("false", 1.0), (True, -1), (True, float("nan")),
+                                   (True, float("inf")), (True, True), (True, "2")):
+            with self.subTest(enabled=enabled, thickness=thickness):
+                settings = GlobalXrdSettings(
+                    instant1d_enabled=True, instant1d_correct_diamond_thickness=enabled,
+                    instant1d_diamond_thickness_mm=thickness,
+                )
+                result = PreCheckResult()
+                check_xrd_params(trace.flat, settings, result, ctx)
+                self.assertTrue(any("Diamond thickness" in msg for msg in result.errors))
+                with self.assertRaises(ValueError):
+                    SequenceRunner(Sequence(actions=[]), ctx, global_xrd=settings)
+                settings.instant1d_enabled = False
+                result = PreCheckResult()
+                check_xrd_params(trace.flat, settings, result, ctx)
+                self.assertFalse(result.errors)
+
+    def test_gui_defaults_on_with_calibration_and_preserves_explicit_off(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.exp_scheduler.ui import scheduler_window
+        from settings.poni_state import PoniState
+
+        app = QApplication.instance() or QApplication([])
+        state = PoniState()
+        state.update(FakeIntegrator(), poni_path=Path("registered.poni"))
+        settings_path = MagicMock()
+        settings_path.read_text.return_value = "{}"
+        with patch.object(scheduler_window, "_SETTINGS_PATH", settings_path):
+            window = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            try:
+                self.assertTrue(window._xrd_1d_chk.isChecked())
+                self.assertFalse(window._xrd_1d_controls.isHidden())
+                window._xrd_dict_to_ui({"instant1d_enabled": False})
+                self.assertFalse(window._xrd_1d_chk.isChecked())
+                state.poni_changed.emit()
+                self.assertFalse(window._xrd_1d_chk.isChecked())
+            finally:
+                window.close()
+
+    def test_gui_diamond_settings_are_shared_bidirectionally_and_persisted(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.exp_scheduler.ui import scheduler_window
+        from settings.pages import detector_calibration
+        from settings.poni_state import PoniState
+
+        app = QApplication.instance() or QApplication([])
+        state = PoniState()
+        state.set_diamond_correction(True, 1.0)
+        saved = {}
+        settings_path = MagicMock()
+        settings_path.read_text.side_effect = lambda **_: json.dumps(saved)
+        settings_path.write_text.side_effect = lambda data, **_: saved.update(json.loads(data))
+        with (tempfile.TemporaryDirectory() as tmp,
+              patch.object(detector_calibration, "_PREFS_FILE", Path(tmp) / "shared.json"),
+              patch.object(scheduler_window, "_SETTINGS_PATH", settings_path)):
+            first = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            page = detector_calibration.DetectorCalibrationPage(state)
+            try:
+                self.assertFalse(hasattr(first, "_xrd_1d_diamond_shared_chk"))
+                self.assertTrue(first._xrd_1d_diamond_chk.isChecked())
+                self.assertTrue(first._xrd_1d_diamond_spin.isEnabled())
+                first._validated = True
+                first._btn_run.setEnabled(True)
+                first._xrd_1d_diamond_spin.setValue(2.5)
+                self.assertFalse(first._validated)
+                self.assertFalse(first._btn_run.isEnabled())
+                self.assertEqual(state.diamond_thickness_mm, 2.5)
+                self.assertEqual(page._diamond_thickness_spin.value(), 2.5)
+                first._validated = True
+                page._diamond_thickness_spin.setValue(3.0)
+                self.assertEqual(first._xrd_1d_diamond_spin.value(), 3.0)
+                self.assertFalse(first._validated)
+                page._diamond_check.setChecked(False)
+                self.assertFalse(first._xrd_1d_diamond_chk.isChecked())
+                self.assertFalse(first._xrd_1d_diamond_spin.isEnabled())
+                first._xrd_1d_diamond_chk.setChecked(True)
+                self.assertTrue(page._diamond_check.isChecked())
+                restored = PoniState()
+                detector_calibration.restore_diamond_settings(restored)
+                self.assertTrue(restored.correct_diamond_thickness)
+                self.assertEqual(restored.diamond_thickness_mm, 3.0)
+                first._save_xrd_settings()
+                self.assertNotIn("instant1d_diamond_thickness_mm", saved["global_xrd"])
+                self.assertNotIn("instant1d_correct_diamond_thickness", saved["global_xrd"])
+                loaded = Sequence.from_dict(first._sequence_with_current_settings().to_dict())
+                self.assertEqual(loaded.global_xrd["instant1d_diamond_thickness_mm"], 3.0)
+                # Local preferences and sequence UI restoration never overwrite shared values.
+                state.set_diamond_correction(False, 4.0)
+                first._xrd_dict_to_ui(loaded.global_xrd)
+                self.assertEqual(first._build_global_xrd().instant1d_diamond_thickness_mm, 4.0)
+                self.assertFalse(first._build_global_xrd().instant1d_correct_diamond_thickness)
+            finally:
+                first.close()
+                page.close()
+            # Even stale preferences written by older ES versions must not restore an override.
+            saved["global_xrd"].update(instant1d_correct_diamond_thickness=True,
+                                       instant1d_diamond_thickness_mm=99.0)
+            second = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            try:
+                self.assertEqual(second._xrd_1d_diamond_spin.value(), 4.0)
+                self.assertFalse(second._xrd_1d_diamond_chk.isChecked())
+            finally:
+                second.close()
+
+    def test_loading_sequence_keeps_shared_diamond_until_explicitly_applied(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.exp_scheduler.ui import scheduler_window
+        from settings.poni_state import PoniState
+
+        app = QApplication.instance() or QApplication([])
+        state = PoniState()
+        state.set_diamond_correction(True, 1.0)
+        settings_path = MagicMock()
+        settings_path.read_text.return_value = "{}"
+        sequence = Sequence(actions=[TakeXrdAction()], global_xrd={
+            "instant1d_enabled": True,
+            "instant1d_correct_diamond_thickness": False,
+            "instant1d_diamond_thickness_mm": 2.5,
+        })
+        with (patch.object(scheduler_window, "_SETTINGS_PATH", settings_path),
+              patch.object(scheduler_window, "save_reduction_settings") as save_shared,
+              patch.object(scheduler_window.QFileDialog, "getOpenFileName", return_value=("saved.json", "")),
+              patch.object(Sequence, "load", return_value=sequence)):
+            window = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            try:
+                window._on_load()
+                self.assertTrue(state.correct_diamond_thickness)
+                self.assertEqual(state.diamond_thickness_mm, 1.0)
+                self.assertEqual(window._build_global_xrd().instant1d_diamond_thickness_mm, 1.0)
+                self.assertFalse(window._xrd_1d_sequence_diamond.isHidden())
+                self.assertIn("2.5 mm", window._xrd_1d_sequence_diamond_label.text())
+                save_shared.assert_not_called()
+                window._validated = True
+                window._btn_run.setEnabled(True)
+                window._xrd_1d_sequence_diamond_btn.click()
+                self.assertFalse(state.correct_diamond_thickness)
+                self.assertEqual(state.diamond_thickness_mm, 2.5)
+                self.assertFalse(window._validated)
+                self.assertFalse(window._btn_run.isEnabled())
+                save_shared.assert_called_once_with(state)
+                # Missing/null legacy fields clear a previously loaded snapshot.
+                sequence.global_xrd = {}
+                window._on_load()
+                self.assertTrue(window._xrd_1d_sequence_diamond.isHidden())
+                self.assertIsNone(window._sequence_diamond_settings)
+                window._apply_sequence_diamond_settings()
+                self.assertEqual(save_shared.call_count, 1)
+                for value in (-1.0, float("nan"), True, "3.0", None):
+                    sequence.global_xrd = {"instant1d_correct_diamond_thickness": True,
+                                           "instant1d_diamond_thickness_mm": value}
+                    window._on_load()
+                    self.assertFalse(window._xrd_1d_sequence_diamond_btn.isEnabled())
+                    window._apply_sequence_diamond_settings()
+                    self.assertEqual(state.diamond_thickness_mm, 2.5)
+                    self.assertEqual(save_shared.call_count, 1)
+            finally:
+                window.close()
+
+    def test_shared_diamond_updates_during_run_do_not_change_runner_snapshot(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.exp_scheduler.ui import scheduler_window
+        from settings.poni_state import PoniState
+
+        app = QApplication.instance() or QApplication([])
+        state = PoniState()
+        state.update(FakeIntegrator())
+        state.set_diamond_correction(True, 1.0)
+        settings_path = MagicMock()
+        settings_path.read_text.return_value = "{}"
+        with patch.object(scheduler_window, "_SETTINGS_PATH", settings_path):
+            window = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            try:
+                settings = window._build_global_xrd()
+                runner = SequenceRunner(Sequence(), window._ctx, global_xrd=settings)
+                window._finishing_runner = runner
+                window._global_settings_content.setEnabled(False)
+                state.set_diamond_correction(True, 5.0)
+                self.assertEqual(window._xrd_1d_diamond_spin.value(), 5.0)
+                self.assertFalse(window._xrd_1d_diamond_spin.isEnabled())
+                self.assertAlmostEqual(runner._poni_ai.dist, 0.201)
+                self.assertEqual(runner.notebook.diamond_mm, 1.0)
+                self.assertEqual(runner.notebook.settings["global_xrd"][
+                    "instant1d_diamond_thickness_mm"], 1.0)
+                # An attempted ES-side apply while active is also refused.
+                window._set_shared_diamond_settings(False, 8.0)
+                self.assertTrue(state.correct_diamond_thickness)
+                self.assertEqual(state.diamond_thickness_mm, 5.0)
+                window._finishing_runner = None
+                window._global_settings_content.setEnabled(True)
+                self.assertEqual(window._build_global_xrd().instant1d_diamond_thickness_mm, 5.0)
+            finally:
+                window._finishing_runner = None
+                window.close()
+
+    def test_shared_diamond_save_failure_is_reported(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.exp_scheduler.ui import scheduler_window
+        from settings.poni_state import PoniState
+
+        app = QApplication.instance() or QApplication([])
+        state = PoniState()
+        settings_path = MagicMock()
+        settings_path.read_text.return_value = "{}"
+        with (patch.object(scheduler_window, "_SETTINGS_PATH", settings_path),
+              patch.object(scheduler_window, "save_reduction_settings", side_effect=OSError("read-only")),
+              patch.object(scheduler_window.QMessageBox, "warning") as warning):
+            window = scheduler_window.ExperimentalSchedulerWindow(DeviceContext(poni_state=state))
+            try:
+                window._xrd_1d_diamond_chk.setChecked(True)
+                self.assertTrue(state.correct_diamond_thickness)
+                warning.assert_called_once()
+                self.assertIn("read-only", warning.call_args.args[2])
+            finally:
+                window.close()
+
     def test_validation_checks_mask_files_only_for_enabled_xrd_reduction(self):
         trace = ExecutionTrace.build([TakeXrdAction()])
         ctx = DeviceContext(

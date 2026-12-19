@@ -15,10 +15,31 @@ Global settings の **XRD Settings** は、次の5つの枠に分けて表示し
 | **Data correction** | 画像反転、dark補正、defect補正と補正用ファイル |
 | **File saving** | TIFFファイル名のSuffix |
 | **Oscillation** | Ch11の揺動の有効・無効、位置A/B、待機時間、速度 |
-| **1D reduction** | Instant 1Dの有効・無効、校正、積分範囲、マスク、1Dデータの保存・PDIndexer転送 |
+| **1D reduction** | Instant 1Dの有効・無効、校正、ダイヤ厚み補正、積分範囲、マスク、1Dデータの保存・PDIndexer転送 |
 
 揺動の詳細は揺動を有効にしたとき、1D reductionの詳細は
 **Instant 1D reduction (XRD)** を有効にしたときに表示します。
+
+ES起動時・設定読込時にPONIの校正が登録済みで、Instant 1Dの選択が未保存の場合は、
+既定でONになります。校正が未登録ならOFFです。保存済みのON/OFFは優先されます。
+
+## ダイヤモンド厚み補正
+
+**1D reduction** 内の **Diamond thickness correction** と **Diamond thickness** は、
+[Settings → XRD analysis](../../settings/xrd-analysis.md) と同じ補正設定を編集します。
+どちらから変更しても開いている画面に即時反映され、共通の設定として保存されます。
+補正を使う場合はチェックをONにして下流側のダイヤモンド厚み（mm）を入力し、
+使わない場合はOFFにします。
+
+補正がONの場合、校正時の検出器距離に厚みを加えて1D化します。
+実行開始時の補正値を固定し、その実行中に共有設定が変更されても処理済み・処理中の
+測定には反映しません。次の実行から新しい値を使います。実際に使った値は
+シーケンスJSON・ログブック・条件PDFに記録します。PONIファイルは変更しません。
+
+シーケンスを読み込んでも、現在の共有設定は維持します。保存された補正値がある場合は
+**Loaded sequence** に表示されます。その値を共有設定へ反映するには
+**Apply sequence diamond correction** を押します。この操作は他のXRDアプリにも反映されます。
+古いシーケンスに値がない場合は、現在の共有値をそのまま使います。
 
 ## Instant 1D reduction のマスク
 

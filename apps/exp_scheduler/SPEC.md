@@ -2410,7 +2410,10 @@ still In. The simulator is used in `main.py --debug`.
 
 # XRD Instant 1D reduction
 
-The XRD Global Settings panel offers Instant 1D reduction, off by default.
+The XRD Global Settings panel offers Instant 1D reduction. When no explicit
+choice is saved, opening ES or loading settings enables it if a calibration is
+registered; without calibration it defaults to off. Saved choices, including
+an explicit off, take precedence.
 When enabled, it exposes the same angular resolution (default 0.005 deg/bin),
 optional minimum and maximum 2θ (each Auto by default),
 an independent "Find spots before 1D integration" switch (off by default),
@@ -2419,6 +2422,27 @@ units (2theta, Q and d in the available units), and optional PDIndexer
 transport as Rad-icon 2022. These values are stored in local scheduler
 preferences and sequence JSON. Validation requires a registered PONI
 calibration for any XRD step when reduction is enabled.
+
+**Diamond thickness correction** and **Diamond thickness** (mm) in 1D
+reduction directly edit the same `PoniState` as Settings → XRD analysis.
+Both screens refresh through `poni_changed`, blocking widget signals while
+refreshing, and save through `save_reduction_settings()` to the shared
+`settings/__localdata/detector_calibration.json`. Scheduler preferences do
+not store a second copy; older local overrides are ignored.
+`global_xrd.instant1d_correct_diamond_thickness` and
+`global_xrd.instant1d_diamond_thickness_mm` in sequence JSON record the
+current shared values at save/run time. Loading a sequence keeps the current
+shared settings and offers the saved values in **Loaded sequence**. Only
+pressing **Apply sequence diamond correction** applies both saved fields to
+the shared state and persistent settings. Missing/null pairs offer no saved
+values; incomplete or invalid pairs cannot be applied. Thickness must be
+finite and non-negative, and the correction switch Boolean.
+The runner snapshots values and effective geometry before its worker thread
+starts, adding enabled thickness to the original calibration distance once.
+Later shared-setting changes affect subsequent runs. ES refuses its own
+diamond edits or saved-value application while a sequence is active. The
+PONI file is unchanged. The run's logbook and conditions PDF record the
+effective correction.
 
 An optional **Mask file** selects a native `.npz` or IPAnalyzer `.mas`
 exclusion mask, using `apps/xrd_1d_reduction/masks.py`. The path is stored as
@@ -2446,7 +2470,7 @@ delivery is flushed when the runner finishes; the watch-folder transport
 combines sequence profiles into one `.pdi` file. Reduction or selected-file
 save failure ends the sequence with an error after hardware cleanup.
 
-Settings → XRD analysis holds only the shared IPAnalyzer-style spot threshold.
+Settings → XRD analysis holds the shared IPAnalyzer-style spot threshold.
 The Scheduler's XRD settings and saved sequence carry its own spot-rejection
 switch. The runner snapshots that switch and the shared threshold before
 entering its worker thread and applies the resulting mask only to the 1D

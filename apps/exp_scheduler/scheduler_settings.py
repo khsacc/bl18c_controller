@@ -11,6 +11,7 @@ on a settings-only module instead of the Runner module itself.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 
 # Bump when a field is added/removed/renamed in any Global settings dataclass
@@ -58,7 +59,8 @@ from dataclasses import asdict, dataclass
 # v29: removed the temporary Ch8/Ch9 very-high-speed override.
 # v30: Run name replaces independent file prefixes.
 # v31: optional mask file for XRD Instant 1D reduction.
-SETTINGS_SCHEMA_VERSION = "31"
+# v32: run snapshots of shared reduction-only diamond thickness correction.
+SETTINGS_SCHEMA_VERSION = "32"
 
 # Origins of GlobalSpectrumSettings.ruby_positions Ch4/Ch5 offsets; defined
 # with the shared gasket helpers so Interactive Camera uses the same values.
@@ -106,6 +108,11 @@ class GlobalXrdSettings:
     prefix: str = "scan"  # legacy input only; output uses Run name
     filename_suffixes: tuple[str, ...] = ("datetime_full",)
     instant1d_enabled: bool = False
+    # Snapshot at run/save time. File loading keeps the live shared settings
+    # until the operator explicitly applies these saved values.
+    # None inherits Settings → XRD analysis (including for older sequences).
+    instant1d_correct_diamond_thickness: bool | None = None
+    instant1d_diamond_thickness_mm: float | None = None
     instant1d_bin_width_deg: float = 0.005
     instant1d_find_spots_before_1d: bool = False
     instant1d_mask_file: str | None = None
@@ -119,6 +126,21 @@ class GlobalXrdSettings:
     instant1d_units: tuple[str, ...] = ("2theta",)
     instant1d_send_pdi: bool = False
     instant1d_transport: str = "clipboard"
+
+    def diamond_correction(self, poni_state) -> tuple[bool, float]:
+        """Resolve and validate the run's reduction-only distance correction."""
+        enabled = self.instant1d_correct_diamond_thickness
+        if enabled is None:
+            enabled = getattr(poni_state, "correct_diamond_thickness", False)
+        thickness = self.instant1d_diamond_thickness_mm
+        if thickness is None:
+            thickness = getattr(poni_state, "diamond_thickness_mm", 0.0)
+        if not isinstance(enabled, bool):
+            raise ValueError("Diamond thickness correction must be enabled or disabled")
+        if (isinstance(thickness, bool) or not isinstance(thickness, (int, float))
+                or not math.isfinite(thickness) or thickness < 0):
+            raise ValueError("Diamond thickness must be a finite, non-negative value in mm")
+        return enabled, float(thickness)
 
 
 @dataclass

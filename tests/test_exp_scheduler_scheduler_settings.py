@@ -263,7 +263,7 @@ class CanonicalSettingsTests(unittest.TestCase):
             settings.GlobalCameraSettings(),
         )
         self.assertEqual(d["schema"], "exp_scheduler.global_settings")
-        self.assertEqual(d["version"], "31")
+        self.assertEqual(d["version"], "32")
         self.assertIsNone(d["global_limits"])
         self.assertEqual(d["global_shutter"], {
             "only_open_during_xrd": False,
@@ -298,6 +298,7 @@ class CanonicalSettingsTests(unittest.TestCase):
                 "oscillate", "osc_pos_a_deg", "osc_pos_b_deg",
                 "osc_dwell_ms", "osc_speed",
                 "instant1d_enabled", "instant1d_bin_width_deg",
+                "instant1d_correct_diamond_thickness", "instant1d_diamond_thickness_mm",
                 "instant1d_find_spots_before_1d",
                 "instant1d_mask_file",
                 "instant1d_min_2theta", "instant1d_max_2theta",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from utils.beam_control import beam_control
 
+import copy
 import json
 import math
 import threading
@@ -333,6 +334,17 @@ class SequenceRunner(QThread):
         self._global_xrd = global_xrd or scheduler_settings.GlobalXrdSettings()
         self._poni_ai = (getattr(ctx.poni_state, "integration_ai", ctx.poni_state.ai)
                          if ctx.poni_state is not None else None)
+        diamond_enabled, diamond_mm = False, 0.0
+        if self._global_xrd.instant1d_enabled:
+            diamond_enabled, diamond_mm = self._global_xrd.diamond_correction(ctx.poni_state)
+            if (self._poni_ai is not None
+                    and (self._global_xrd.instant1d_correct_diamond_thickness is not None
+                         or self._global_xrd.instant1d_diamond_thickness_mm is not None)):
+                # Freeze the run's shared-settings snapshot using the standard
+                # geometry so the distance offset is added exactly once.
+                self._poni_ai = copy.deepcopy(ctx.poni_state.ai)
+                if diamond_enabled:
+                    self._poni_ai.dist += diamond_mm * 1e-3
         # Snapshot GUI-owned reduction settings before this runner enters QThread.
         self._find_spots_before_1d = self._global_xrd.instant1d_find_spots_before_1d
         self._spot_deviation_factor = getattr(ctx.poni_state, "spot_deviation_factor", 5.0)
@@ -455,12 +467,12 @@ class SequenceRunner(QThread):
             "ch6": presets.get("ch6", "n/a"), "ch7": presets.get("ch7", "n/a"),
         }
         poni = ctx.poni_state
-        if self._global_xrd.instant1d_enabled and getattr(poni, "correct_diamond_thickness", False):
-            self.notebook.diamond_mm = poni.diamond_thickness_mm
+        if diamond_enabled:
+            self.notebook.diamond_mm = diamond_mm
         self.notebook.settings["detector_calibration"] = {
             "poni_file": str(getattr(poni, "poni_path", "") or ""),
-            "diamond_correction_enabled": bool(getattr(poni, "correct_diamond_thickness", False)),
-            "diamond_thickness_mm": getattr(poni, "diamond_thickness_mm", None),
+            "diamond_correction_enabled": diamond_enabled,
+            "diamond_thickness_mm": diamond_mm,
         }
 
     def _note(self, kind: str, **values) -> None:

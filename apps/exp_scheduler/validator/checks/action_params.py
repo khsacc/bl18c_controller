@@ -515,6 +515,10 @@ def check_xrd_params(
             if not isinstance(g.instant1d_find_spots_before_1d, bool):
                 emit_static(r, "static.xrd.instant1d_find_spots_invalid",
                             "1D spot detection must be enabled or disabled")
+            try:
+                g.diamond_correction(poni_state)
+            except ValueError as exc:
+                emit_static(r, "static.xrd.instant1d_diamond_invalid", str(exc))
             if g.instant1d_mask_file:
                 try:
                     mask_path = Path(g.instant1d_mask_file)
