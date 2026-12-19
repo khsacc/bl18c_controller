@@ -1,0 +1,23 @@
+---
+sidebar_position: 1
+title: 室温加圧（ルビー・XRD）
+slug: /apps/exp-scheduler/checklist/rt-compression
+---
+
+import Checklist from '@site/src/components/Checklist';
+
+# 室温加圧：ルビー・XRD 自動測定前チェックリスト
+
+室温で加圧しながらルビー・XRD の自動測定を始める前に、各項目を確認してチェックしてください。
+チェック状態は保存されません。ページを再読み込みすると、すべて未チェックに戻ります。
+
+<Checklist items={[
+  'ガス圧の配線をつなぎ、0.1 MPa 程度の初期圧力を手動でかけた',
+  '実験の名前とファイル保存先を変更した',
+  'Ch7 をこの DAC に合わせて変えた',
+  'Ch8、Ch9 の IN 位置のパルス数が合っていることを確認した',
+  'X 線の露光条件とファイル名の設定を行った',
+  'X 線回折の 1D reduction を行う場合、ダイヤの厚みの値を現在の DAC に合わせて変えた',
+  'Set up sample positions… を行った',
+  'ルビーのゼロ点波長 λ₀ を入力した',
+]} />
