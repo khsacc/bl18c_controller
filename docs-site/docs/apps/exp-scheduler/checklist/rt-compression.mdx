@@ -8,9 +8,6 @@ import Checklist from '@site/src/components/Checklist';
 
 # 室温加圧：ルビー・XRD 自動測定前チェックリスト
 
-室温で加圧しながらルビー・XRD の自動測定を始める前に、各項目を確認してチェックしてください。
-チェック状態は保存されません。ページを再読み込みすると、すべて未チェックに戻ります。
-
 <Checklist items={[
   'ガス圧の配線をつなぎ、0.1 MPa 程度の初期圧力を手動でかけた',
   '実験の名前とファイル保存先を変更した',
@@ -20,4 +17,5 @@ import Checklist from '@site/src/components/Checklist';
   'X 線回折の 1D reduction を行う場合、ダイヤの厚みの値を現在の DAC に合わせて変えた',
   'Set up sample positions… を行った',
   'ルビーのゼロ点波長 λ₀ を入力した',
+  'XRD測定後のルビー測定ステップに、試料圧力上限を設定した',
 ]} />
