@@ -871,6 +871,29 @@ def decompress_by_relative_pressure_using_ruby(
 
 # ── Camera ────────────────────────────────────────────────────────────────────
 
+@dsl_command(category="Camera", factory=_factories.autofocus_ch7,
+             example="autofocus_ch7()")
+def autofocus_ch7(
+    range_um: float = 30.0,
+    step_um: float = 5.0,
+    speed: str = "M",
+    method: str = "tenengrad",
+    n_frames: int = 1,
+    peak_method: str = "gaussian",
+) -> None:
+    """Focus using microscope Ch7, keeping sample Ch3/4/5 stationary.
+
+    Scans current Ch7 ± range_um in step_um increments, then moves to the
+    best focus. Defaults match Interactive Camera's Ch7 scan (±30 µm, 5 µm).
+    speed is L/M/H; method is laplacian/tenengrad; n_frames is 1–10 fresh
+    frames per position; peak_method is highest/gaussian (fit fallback to
+    highest). Requires microscope mode and camera 0. Call stop_following()
+    first if tracking is active. This step completes before the next step.
+    Subsequent take_spectrum() retains its usual alignment and ruby moves.
+    """
+    pass
+
+
 @dsl_command(category="Camera", factory=_factories.save_snapshot)
 def save_snapshot() -> None:
     """Capture one USB-camera frame and save it as a timestamped image.

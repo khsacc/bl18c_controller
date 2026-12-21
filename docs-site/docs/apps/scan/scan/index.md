@@ -43,4 +43,6 @@ Collimator scan, DAC scan (normal), General 2D scan は、スキャンする軸�
 
 スキャンする軸が一つになったスキャンアプリであり、ある特定の並進ステージを移動させながら、透過X線強度を読み取り、フィットして最適位置を推定します。
 
+左側の設定パネルは、入力欄が切れないように表示に必要な幅を確保します。ウィンドウの高さに収まらない項目は縦スクロールで表示できます。フィット範囲は、Fitting 内の Fit range (pulse) の From（下限）と To（上限）に絶対パルス位置を入力して指定します。
+
 ![General 1D scan のスクリーンショット](/img/apps/scan/screenshot_1D_scan.jpg)

@@ -18,6 +18,7 @@ import json
 from typing import TYPE_CHECKING
 
 from ...actions import (
+    AutofocusCh7Action,
     AlignToReferenceAction,
     FollowSampleAction,
     FpdOutMicroscopeInAction,
@@ -71,7 +72,7 @@ def check_stage(
             # tracking) and Ch3 (autofocus) directly via ctx.controller —
             # they are stage operations even though they're triggered
             # from the camera/follow UI.
-            StartFollowingAction, FollowSampleAction, AlignToReferenceAction,
+            StartFollowingAction, FollowSampleAction, AlignToReferenceAction, AutofocusCh7Action,
             TakeSpectrumAction,
         ))
     ]
@@ -506,7 +507,7 @@ def check_stage_mode_ordering(
         elif isinstance(a, StageAction):
             _move([a], entry.variables)
 
-        elif isinstance(a, (StartFollowingAction, FollowSampleAction, AlignToReferenceAction)):
+        elif isinstance(a, (StartFollowingAction, FollowSampleAction, AlignToReferenceAction, AutofocusCh7Action)):
             mode = _mode()
             if mode == "xrd":
                 emit_preflight(

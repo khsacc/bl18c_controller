@@ -1077,6 +1077,46 @@ def _ruby_guided_fields(d: dict, gas_limit_key: str) -> dict:
 # ── Camera ───────────────────────────────────────────────────────────
 
 @dataclass
+class AutofocusCh7Action(Action):
+    """Focus the microscope without moving the sample stage."""
+    TYPE = "autofocus_ch7"
+    range_um: float = 30.0
+    step_um: float = 5.0
+    speed: str = "M"
+    method: str = "tenengrad"
+    n_frames: int = 1
+    peak_method: str = "gaussian"
+
+    def scan_pulses(self) -> tuple[int, int]:
+        from .safety_rules import validate_ch7_autofocus_settings
+
+        return validate_ch7_autofocus_settings(
+            self.range_um, self.step_um, self.speed, self.method,
+            self.n_frames, self.peak_method,
+        )
+
+    def describe(self) -> str:
+        return f"Autofocus Ch7 (±{_num(self.range_um)} µm, step {_num(self.step_um)} µm)"
+
+    def to_dict(self) -> dict:
+        return {"type": self.TYPE, **vars(self)}
+
+    def to_dsl(self) -> str:
+        defaults = AutofocusCh7Action()
+        parts = [f"{key}={value!r}" for key, value in vars(self).items()
+                 if value != getattr(defaults, key)]
+        return f"autofocus_ch7({', '.join(parts)})"
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "AutofocusCh7Action":
+        action = cls(**{key: d[key] for key in cls.__dataclass_fields__ if key in d})
+        action.scan_pulses()
+        # The DSL normaliser represents integer literals as floats.
+        action.n_frames = int(action.n_frames)
+        return action
+
+
+@dataclass
 class SaveReferenceImageAction(Action):
     TYPE = "save_reference_image"
     path: str | None = None       # None -> __localdata/reference_frame.png
@@ -1443,6 +1483,7 @@ _REGISTRY: dict[str, type[Action]] = {
     CompressByRelativePressureUsingRubyAction.TYPE: CompressByRelativePressureUsingRubyAction,
     DecompressByRelativePressureUsingRubyAction.TYPE: DecompressByRelativePressureUsingRubyAction,
     # Camera
+    AutofocusCh7Action.TYPE: AutofocusCh7Action,
     SaveReferenceImageAction.TYPE: SaveReferenceImageAction,
     SaveSnapshotAction.TYPE: SaveSnapshotAction,
     StartFollowingAction.TYPE: StartFollowingAction,

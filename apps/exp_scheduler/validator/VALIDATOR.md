@@ -68,6 +68,10 @@
 
 ### Interactive Camera / 追従
 
+1. Interactive Camera: `autofocus_ch7` は Stage controller とカメラ0の接続、停止状態、顕微鏡モードを検査する。共有カメラは再オープンせず確認し、リファレンス画像や XY 較正は要求しない。
+1. Interactive Camera: `autofocus_ch7` の範囲・刻みは有限の正数でゼロパルスに丸められないこと、刻みが全幅以下であること、速度・鮮明度方式・ピーク選択が有効であること、平均枚数が1〜10の整数であることを確認する。数値への真偽値指定は拒否する。
+1. Interactive Camera: `autofocus_ch7` は追従中に使えない。`stop_following()` の後に置く。通常ルビー測定前のAF推奨警告は解消するが、自動加減圧後のXRD準備完了にはしない。
+
 1. Interactive Camera: カメラを使うアクション（`save_reference_image`、`save_snapshot`、`start_following`、`follow_sample_position`、`align_to_reference`、シミュレーション以外の `take_spectrum`）がある場合、使用する各 `camera_index` を `cv2.VideoCapture` で開けるか確認する。
 1. Interactive Camera: 1つのシーケンス内で複数の `camera_index` が使われている場合にエラーにする。
 1. Interactive Camera: `opencv-python` が無い場合、カメラ確認をスキップしたことを警告する。

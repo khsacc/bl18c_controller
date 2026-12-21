@@ -283,6 +283,8 @@ def test_autofocus_worker_error_is_not_treated_as_success():
     runner = SequenceRunner(Sequence(actions=[]), DeviceContext())
 
     class FailedAutofocus:
+        channel = 3
+
         def perform_autofocus(self, *, motion):
             self.focus_thread = threading.Thread(
                 target=lambda: self.error_callback("camera frame unavailable")

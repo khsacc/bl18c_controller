@@ -422,6 +422,29 @@ Interactive Camera、ES、Run Monitor は同じ未加工フレームを参照し
 シーケンス中の Interactive Camera はライブ映像のみ表示する。
 ステージ移動を伴う操作は開始前に停止し、実行中は使用できない。
 
+#### Ch7-only autofocus
+
+Visual > Interactive Camera の `autofocus_ch7` はセルの Ch3/4/5 を動かさず、
+顕微鏡 Ch7 だけで同期オートフォーカスを行う。`AutofocusCh7Action` の設定は
+`range_um=30.0`（片側 ±µm）、`step_um=5.0`、`speed="M"`、
+`method="tenengrad"`、`n_frames=1`、`peak_method="gaussian"`。
+JSON と DSL `autofocus_ch7(...)` はすべてのフィールドを保持する。
+範囲と刻みは Ch7 の 0.2 µm/pulse に丸め、ゼロパルスや全幅より大きい刻みは拒否する。
+顕微鏡モード・カメラ0・ステージを必要とし、リファレンス画像と XY 較正は不要。
+追従中の呼出しは事前検証と実行時の両方で拒否する。
+
+Runner はシーケンスの motion lease と共有カメラを使い、スキャン両端の
+PM16C 範囲・soft limit・移動制約を移動開始前に確認する。共有 `AutoFocus`
+を channel=7、release_on_complete=False で実行し、移動後の新しい未加工画像を使う。
+worker の完了を待ってから次へ進む。停止・カメラ／移動エラー時は通常の
+シーケンス停止・停止確認・LOC／lease 解放処理を使い、自動復帰は行わない。
+Ch3/4/5 の Global Limits はこの Ch7 スキャンには適用しない。
+
+この操作は通常ルビー測定の AF 推奨警告を解消するが、自動加減圧後の XRD
+準備完了とは扱わない。圧力・温度設定やセル／回転ステージ移動で準備状態を解除する。
+後続 `take_spectrum` の XY 画像位置合わせ・ルビー差分移動・復帰は従来どおり。
+Ch3 を保持するにはルビー位置の Ch3 差分を0にする。
+
 #### リファレンス画像の設計
 
 リファレンス画像は **ファイルパスで統一** して扱う。
@@ -2494,7 +2517,7 @@ capture, so a scheduler dark frame remains blocked in Auto as well.
 
 ### ルビー測定前の位置合わせ・AF の警告
 
-通常の `take_spectrum` の前に、AF 有効の `align_to_reference` または
+通常の `take_spectrum` の前に、`autofocus_ch7`、AF 有効の `align_to_reference` または
 `follow_sample_position` が確認できない場合、Warning を表示します。
 AF 有効の `start_following` も、`stop_following` で補正完了を待った場合、または
 ルビー測定時の一時停止で補正完了を待つ場合は同等に扱います。AF 無効の

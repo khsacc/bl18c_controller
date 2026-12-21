@@ -10,6 +10,7 @@ import re
 from typing import TYPE_CHECKING
 
 from ...actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     CompressToTargetPressureUsingRubyAction,
@@ -154,11 +155,11 @@ def check_follow_pairing(ordered: list["TraceEntry"], r: "PreCheckResult") -> No
                     action_path=entry.action_path, loop_context=lc,
                 )
             # open_stack は変更しない — start と stop が内部で完結するため
-        elif isinstance(a, AlignToReferenceAction):
+        elif isinstance(a, (AlignToReferenceAction, AutofocusCh7Action)):
             if open_stack:
                 emit_static(
                     r, "static.sequence.follow_pairing_violation",
-                    f"{label}: align_to_reference called while a follow "
+                    f"{label}: {a.TYPE} called while a follow "
                     "session is already active — call stop_following() first",
                     action_path=entry.action_path, loop_context=lc,
                 )
@@ -196,6 +197,7 @@ def check_ruby_preparation(ordered: list["TraceEntry"], r: "PreCheckResult") -> 
     changes, even if an alignment was present before the pressure step.
     """
     prepared = False
+    ch7_focused = False
     ruby_pressure_changed = False
     following: StartFollowingAction | None = None
     for entry in ordered:
@@ -208,16 +210,22 @@ def check_ruby_preparation(ordered: list["TraceEntry"], r: "PreCheckResult") -> 
             following = None
         elif isinstance(action, (AlignToReferenceAction, FollowSampleAction)):
             prepared = action.autofocus_enabled is True
+            ch7_focused = False
+        elif isinstance(action, AutofocusCh7Action):
+            ch7_focused = True
         elif isinstance(action, CompressToTargetPressureUsingRubyAction):
             prepared = False
+            ch7_focused = False
             ruby_pressure_changed = True
         elif isinstance(action, (SetPressureAction, SetAndWaitPressureAction,
                                  SetTemperatureAction, SetAndWaitTemperatureAction)):
             prepared = False
+            ch7_focused = False
         elif isinstance(action, StageAction):
             if (action.operation in ("move_absolute", "move_relative")
                     and action.ch in (3, 4, 5, 11)):
                 prepared = False
+                ch7_focused = False
         elif isinstance(action, TakeXrdAction):
             if ruby_pressure_changed and not prepared:
                 emit_static(
@@ -231,13 +239,13 @@ def check_ruby_preparation(ordered: list["TraceEntry"], r: "PreCheckResult") -> 
                     severity=Severity.WARNING,
                 )
         elif isinstance(action, TakeSpectrumAction):
-            if not prepared and not (following is not None
+            if not prepared and not ch7_focused and not (following is not None
                                      and following.autofocus_enabled is True):
                 emit_static(
                     r, "static.sequence.ruby_preparation_missing",
                     f"{entry.label}: Ruby measurement does not perform autofocus "
                     "and returns to its starting XRD position. Consider adding "
-                    "Align to reference with autofocus after the last pressure, "
+                    "Autofocus Ch7 or Align to reference with autofocus after the last pressure, "
                     "temperature or sample-stage change and before this step.",
                     action_path=entry.action_path,
                     loop_context=format_loop_context(entry.loop_context),

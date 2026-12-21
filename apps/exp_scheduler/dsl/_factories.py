@@ -33,6 +33,7 @@ exactly as dsl/api.py historically did.
 from __future__ import annotations
 
 from ..actions import (
+    AutofocusCh7Action,
     AlignToReferenceAction,
     AllHeatersOffAction,
     FpdOutMicroscopeInAction,
@@ -323,6 +324,10 @@ def decompress_by_relative_pressure_using_ruby(
 
 
 # ── Camera ───────────────────────────────────────────────────────────
+
+def autofocus_ch7(kw: dict) -> AutofocusCh7Action:
+    return AutofocusCh7Action.from_dict(kw)
+
 
 def save_reference_image(kw: dict) -> SaveReferenceImageAction:
     return SaveReferenceImageAction(

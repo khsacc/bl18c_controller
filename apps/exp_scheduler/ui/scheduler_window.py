@@ -48,6 +48,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..actions import (
+    AutofocusCh7Action,
     AlignToReferenceAction,
     FollowSampleAction,
     ForLoopAction,
@@ -766,7 +767,7 @@ class ExperimentalSchedulerWindow(QMainWindow):
         steps, or ruby spectra, whose image alignment uses camera 0)."""
         for action in actions:
             if isinstance(action, (SaveSnapshotAction, SaveReferenceImageAction, StartFollowingAction,
-                                   AlignToReferenceAction, FollowSampleAction, TakeSpectrumAction)):
+                                   AlignToReferenceAction, AutofocusCh7Action, FollowSampleAction, TakeSpectrumAction)):
                 return True
             if isinstance(action, ForLoopAction) and self._uses_camera(action.body):
                 return True

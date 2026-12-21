@@ -41,6 +41,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Mapping
 
 from ..actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     AllHeatersOffAction,
@@ -161,7 +162,7 @@ def determine_requirements(
     stage_moving = any(
         isinstance(a, (
             StageAction, MicroscopeOutFpdInAction, FpdOutMicroscopeInAction,
-            StartFollowingAction, FollowSampleAction, AlignToReferenceAction,
+            StartFollowingAction, FollowSampleAction, AlignToReferenceAction, AutofocusCh7Action,
             TakeSpectrumAction,
         ))
         for a in flat_actions

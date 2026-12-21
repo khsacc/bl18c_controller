@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import cv2
 
 from ...actions import (
+    AutofocusCh7Action,
     AlignToReferenceAction,
     CompressToTargetPressureUsingRubyAction,
     DecompressToTargetPressureUsingRubyAction,
@@ -60,7 +61,7 @@ def check_camera(
     camera_actions = [
         a for a in flat_actions
         if isinstance(a, (SaveReferenceImageAction, SaveSnapshotAction, StartFollowingAction, FollowSampleAction,
-                          AlignToReferenceAction))
+                          AlignToReferenceAction, AutofocusCh7Action))
         or isinstance(a, TakeSpectrumAction) and not simulated
     ]
     if not camera_actions:

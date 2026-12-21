@@ -85,6 +85,11 @@ the fitted centre (button press, not automatic).
   `y = 0`, its peak line, for a clean 1-D profile), and the shared fit module
   below. Own single-channel move worker `_Move1DWorker`. Saves
   `.npz/.json/.png` under `log_key="scan1d"`.
+- The left parameter panel scrolls vertically. Its width is derived from the
+  polished panel's minimum size hint, including the frame and vertical
+  scrollbar, rather than assuming a fixed 280 px viewport. Fit-range limits
+  use separate **From** / **To** rows so full pulse values remain readable
+  with the launcher theme and Windows display scaling.
 - Registered in `main.py` (`open_scan1d`, launcher **button** "1D Scan" in
   the "Scan" section) and in `settings.log_prefs.APP_KEYS` +
   `settings/pages/logging_page.py`. The "Scan" section buttons are, in order:

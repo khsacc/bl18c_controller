@@ -22,6 +22,7 @@ import numpy as np
 from PyQt6.QtCore import QThread, pyqtSignal
 
 from .actions import (
+    AutofocusCh7Action,
     Action, WaitAction, LogAction,
     StageAction, MicroscopeOutFpdInAction, FpdOutMicroscopeInAction,
     SetPressureAction, WaitPressureAction, SetAndWaitPressureAction, SetControlModeAction,
@@ -1172,6 +1173,9 @@ class SequenceRunner(QThread):
             self._do_take_spectrum(action, idx)
 
         # ── Camera ─────────────────────────────────────────────────
+        elif isinstance(action, AutofocusCh7Action):
+            self._do_autofocus_ch7(action)
+
         elif isinstance(action, SaveReferenceImageAction):
             self._do_save_reference(action)
 
@@ -3824,7 +3828,7 @@ class SequenceRunner(QThread):
     def _camera_indices_for_actions(self, actions: list[Action]) -> set[int]:
         indices: set[int] = set()
         for action in actions:
-            if isinstance(action, SaveSnapshotAction):
+            if isinstance(action, (SaveSnapshotAction, AutofocusCh7Action)):
                 indices.add(0)
             elif isinstance(action, (SaveReferenceImageAction, StartFollowingAction,
                                      AlignToReferenceAction)):
@@ -4179,6 +4183,9 @@ class SequenceRunner(QThread):
         result: dict = {}
         done = threading.Event()
         errors: list[str] = []
+        channel = af.channel
+        error_code = ("runtime.follow_autofocus_failed" if channel == 3
+                      else "runtime.ch7_autofocus_failed")
 
         def _on_complete(sharpness_data, best_pos, best_sharpness, fit_result):
             result.update(
@@ -4190,23 +4197,70 @@ class SequenceRunner(QThread):
         af.completion_callback = _on_complete
         af.error_callback = errors.append
         if not af.perform_autofocus(motion=motion):
-            raise RunnerError("runtime.follow_autofocus_failed", "Ch3 autofocus did not start")
+            raise RunnerError(error_code, f"Ch{channel} autofocus did not start")
 
         thread = af.focus_thread
         warned_slow_stop = False
         while thread is not None and thread.is_alive():
             if self._stop_event.is_set() and not warned_slow_stop:
                 self.progress_updated.emit(
-                    "[AF] Stop requested — waiting for in-flight Ch3 move to finish")
+                    f"[AF] Stop requested — waiting for in-flight Ch{channel} move to finish")
                 warned_slow_stop = True
             thread.join(timeout=0.2)
 
         self._check_stop()
         if errors:
-            raise RunnerError("runtime.follow_autofocus_failed", f"Ch3 autofocus failed: {errors[-1]}")
+            raise RunnerError(error_code, f"Ch{channel} autofocus failed: {errors[-1]}")
         if not done.is_set():
-            raise RunnerError("runtime.follow_autofocus_failed", "Ch3 autofocus did not complete")
+            raise RunnerError(error_code, f"Ch{channel} autofocus did not complete")
         return result
+
+    def _do_autofocus_ch7(self, action: AutofocusCh7Action) -> None:
+        """Run microscope focus only, using the sequence's camera and lease."""
+        self._check_stop()
+        if self._follow_thread is not None and self._follow_thread.is_alive():
+            raise RunnerError(
+                "runtime.ch7_autofocus_follow_active",
+                "autofocus_ch7 called while a follow session is active — call stop_following() first",
+            )
+        try:
+            half, step = action.scan_pulses()
+        except ValueError as exc:
+            raise RunnerError("runtime.ch7_autofocus_invalid", str(exc)) from exc
+        ctrl = self._ctx.controller
+        if ctrl is None:
+            raise RunnerError("runtime.ch7_autofocus_unavailable", "Ch7 autofocus requires a stage controller")
+        self._require_microscope_mode_for_camera("autofocus_ch7")
+        self._require_camera_index(0)
+        with self._limited_stage_motion_lock:
+            current = ctrl.get_ch_pos(7)
+            if current is None:
+                raise RunnerError("runtime.ch7_autofocus_unavailable", "Cannot read Ch7 position")
+            # Reject an invalid extent before moving to either end. The
+            # controller also applies these checks to every actual command.
+            for target in (int(current) - half, int(current) + half):
+                if not -2_147_483_647 <= target <= 2_147_483_647:
+                    raise RunnerError("runtime.ch7_autofocus_invalid", "Ch7 autofocus target exceeds the PM16C pulse range")
+                for check in (ctrl.check_soft_limits, ctrl.check_move_constraints):
+                    allowed, reason = check(7, target)
+                    if not allowed:
+                        raise RunnerError("runtime.ch7_autofocus_blocked", reason)
+            self._check_stop()
+            ctrl.set_ch_speed(7, action.speed, stay_in_rem=True, motion=self._motion_lease)
+            af = AutoFocus(
+                ctrl, cap=None, channel=7, focus_range=half, step_size=step,
+                method=action.method, n_frames=int(action.n_frames), peak_method=action.peak_method,
+                frame_provider=lambda: self._get_camera_frame_after(time.monotonic(), "Ch7 autofocus"),
+                log_callback=self.progress_updated.emit,
+                should_stop=lambda: self._stop_event.is_set(), release_on_complete=False,
+            )
+            self._logger.log_ops(f"[CAMERA] {action.to_dsl()}")
+            result = self._run_autofocus_sync(af, self._motion_lease)
+            self._logger.log_ops(
+                f"[AF] Ch7 → {result['best_pos']:+d} "
+                f"(method={action.method}, peak={action.peak_method}, sharpness={result['best_sharpness']:.1f})"
+            )
+            self.progress_updated.emit(f"[AF] Ch7 → {result['best_pos']} (sharpness={result['best_sharpness']:.1f})")
 
     # ------------------------------------------------------------------ run directory
 

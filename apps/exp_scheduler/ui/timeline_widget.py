@@ -80,6 +80,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     AllHeatersOffAction,
@@ -140,7 +141,7 @@ def _device_key(action: Action) -> str:
         return "spectrum"
     if isinstance(action, (SaveReferenceImageAction, SaveSnapshotAction, StartFollowingAction,
                            StopFollowingAction, FollowSampleAction,
-                           AlignToReferenceAction)):
+                           AlignToReferenceAction, AutofocusCh7Action)):
         return "camera"
     return "general"
 

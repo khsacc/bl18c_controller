@@ -33,6 +33,7 @@ from apps.PACE5000.pace5000_backend import (
 from apps.xrd_1d_reduction.masks import load_mask
 
 from ...actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     FollowSampleAction,
@@ -675,6 +676,13 @@ def check_follow_params(flat: list["StaticTraceEntry"], r: "PreCheckResult") -> 
 def check_autofocus(
     flat: list["StaticTraceEntry"], global_limits, r: "PreCheckResult",
 ) -> None:
+    for e in flat:
+        if isinstance(e.action, AutofocusCh7Action):
+            try:
+                e.action.scan_pulses()
+            except ValueError as exc:
+                emit_static(r, "static.camera.invalid_ch7_autofocus", str(exc),
+                            action_path=e.action_path)
     af_entries = [
         e for e in flat
         if isinstance(e.action, (StartFollowingAction, FollowSampleAction, AlignToReferenceAction))

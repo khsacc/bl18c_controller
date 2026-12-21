@@ -33,6 +33,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from ..actions import (
+    AutofocusCh7Action,
     AlignToReferenceAction,
     FpdOutMicroscopeInAction,
     FollowSampleAction,
@@ -174,11 +175,11 @@ class PreValidator:
             f"{len(trace.flat)} flat"
         )
         n_counts = {
-            "stage":     sum(1 for a in flat_actions if isinstance(a, (StageAction, MicroscopeOutFpdInAction, FpdOutMicroscopeInAction, StartFollowingAction, FollowSampleAction, AlignToReferenceAction, TakeSpectrumAction))),
+            "stage":     sum(1 for a in flat_actions if isinstance(a, (StageAction, MicroscopeOutFpdInAction, FpdOutMicroscopeInAction, StartFollowingAction, FollowSampleAction, AlignToReferenceAction, AutofocusCh7Action, TakeSpectrumAction))),
             "pace5000":  sum(1 for a in flat_actions if isinstance(a, (SetPressureAction, WaitPressureAction, SetControlModeAction, CompressToTargetPressureUsingRubyAction))),
             "lakeshore": sum(1 for a in flat_actions if isinstance(a, (SetTemperatureAction, WaitTemperatureAction, SetAndWaitTemperatureAction, SetHeaterAction, AllHeatersOffAction))),
             "xrd/dark":  sum(1 for a in flat_actions if isinstance(a, (TakeXrdAction, TakeDarkAction))),
-            "camera":    sum(1 for a in flat_actions if isinstance(a, (SaveReferenceImageAction, SaveSnapshotAction, StartFollowingAction, FollowSampleAction, AlignToReferenceAction))),
+            "camera":    sum(1 for a in flat_actions if isinstance(a, (SaveReferenceImageAction, SaveSnapshotAction, StartFollowingAction, FollowSampleAction, AlignToReferenceAction, AutofocusCh7Action))),
             "spectrum":  sum(1 for a in flat_actions if isinstance(a, TakeSpectrumAction)),
         }
         _log(f"[PreValidator] Counts   : " + "  ".join(f"{k}={v}" for k, v in n_counts.items()))

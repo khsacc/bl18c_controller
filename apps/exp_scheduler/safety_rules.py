@@ -97,6 +97,37 @@ def explain_stage_mode(
     return f"now {now}; {microscope}; {xrd}"
 
 
+def validate_ch7_autofocus_settings(
+    range_um, step_um, speed, method, n_frames, peak_method,
+) -> tuple[int, int]:
+    """Validate a microscope focus scan and return half-range/step in pulses."""
+    for name, value in (("range_um", range_um), ("step_um", step_um)):
+        if (isinstance(value, bool) or not isinstance(value, (int, float))
+                or not math.isfinite(value) or value <= 0):
+            raise ValueError(f"Ch7 autofocus {name} must be a positive finite number")
+    if range_um > 2_147_483_647 * PULSE_SCALE[7] / 2:
+        raise ValueError("Ch7 autofocus scan exceeds the PM16C pulse range")
+    if step_um > 2 * range_um:
+        raise ValueError("Ch7 autofocus step must not exceed the full range")
+    half = round(range_um / PULSE_SCALE[7])
+    step = round(step_um / PULSE_SCALE[7])
+    if 2 * half > 2_147_483_647:
+        raise ValueError("Ch7 autofocus scan exceeds the PM16C pulse range")
+    if half < 1 or step < 1 or step > 2 * half:
+        raise ValueError("Ch7 autofocus range/step must resolve to non-zero pulses, with step <= full range")
+    if speed not in ("L", "M", "H"):
+        raise ValueError("Ch7 autofocus speed must be L, M, or H")
+    if method not in ("laplacian", "tenengrad"):
+        raise ValueError("Ch7 autofocus method must be laplacian or tenengrad")
+    if (isinstance(n_frames, bool) or not isinstance(n_frames, (int, float))
+            or not math.isfinite(n_frames) or not float(n_frames).is_integer()
+            or not 1 <= n_frames <= 10):
+        raise ValueError("Ch7 autofocus n_frames must be an integer from 1 to 10")
+    if peak_method not in ("highest", "gaussian"):
+        raise ValueError("Ch7 autofocus peak_method must be highest or gaussian")
+    return half, step
+
+
 def validate_ch11_oscillation_settings(
     pos_a_deg: float,
     pos_b_deg: float,

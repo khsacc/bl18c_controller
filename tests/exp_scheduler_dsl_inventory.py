@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from apps.exp_scheduler.actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     AllHeatersOffAction,
@@ -70,6 +71,12 @@ class CommandEntry:
 
 
 COMMAND_INVENTORY: tuple[CommandEntry, ...] = (
+    CommandEntry(
+        "autofocus_ch7", "autofocus_ch7()",
+        required_kwargs=frozenset(),
+        optional_kwargs=frozenset({"range_um", "step_um", "speed", "method", "n_frames", "peak_method"}),
+        action_type=AutofocusCh7Action,
+    ),
     CommandEntry(
         "wait",
         'wait(duration=1.0, unit="s")',

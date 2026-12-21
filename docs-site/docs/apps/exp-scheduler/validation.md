@@ -22,11 +22,14 @@ Run を押したときの警告確認ダイアログでは、Validate の結果�
 
 ### ルビー測定前の位置合わせ・AF の警告
 
-通常の `take_spectrum` の前に、AF 有効の `align_to_reference` または
+通常の `take_spectrum` の前に、`autofocus_ch7`、AF 有効の `align_to_reference` または
 `follow_sample_position` が確認できない場合、Warning を表示します。
 AF 有効の `start_following` も、`stop_following` で補正完了を待った場合、または
 ルビー測定時の一時停止で補正完了を待つ場合は同等に扱います。AF 無効の
 位置合わせ・追従は準備済みとしません。Warning は Run を妨げません。
+
+セル側を動かさずに合焦したい場合は、[autofocus_ch7](steps/interactive-camera.md#autofocus_ch7) を使えます。
+この操作は Ch7 のみを動かします。後続のルビー測定に伴う画像位置合わせと登録位置への移動は従来どおりです。
 
 圧力・温度の設定変更（設定と待機の複合ステップを含む）、自動加減圧、
 Ch3/4/5/11 の絶対・相対移動があると準備状態を解除します。

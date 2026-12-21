@@ -210,7 +210,7 @@ def logbook_blocks(book: Notebook) -> list:
         a, entries = step["action"], step["entries"]
         op = a["type"]
         if op in {"move_absolute", "move_relative", "microscope_out_and_fpd_in", "fpd_out_and_microscope_in",
-                  "start_following", "stop_following", "follow_sample_position", "align_to_reference"}:
+                  "start_following", "stop_following", "follow_sample_position", "align_to_reference", "autofocus_ch7"}:
             continue
         if step["started"][:10] != date:
             date = step["started"][:10]

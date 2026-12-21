@@ -27,7 +27,7 @@ import numpy as np
 from datetime import datetime
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, pyqtSlot
 from PyQt6.QtWidgets import (
-    QButtonGroup, QComboBox, QDoubleSpinBox, QGroupBox, QHBoxLayout, QLabel,
+    QButtonGroup, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
     QMainWindow, QMessageBox, QPushButton, QRadioButton, QScrollArea,
     QSpinBox, QVBoxLayout, QWidget,
 )
@@ -159,8 +159,18 @@ class Scan1DScanWindow(QMainWindow):
         param_scroll = QScrollArea()
         param_scroll.setWidgetResizable(True)
         param_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        param_scroll.setFixedWidth(280)
-        param_scroll.setWidget(self._build_param_panel())
+        panel = self._build_param_panel()
+        param_scroll.setWidget(panel)
+        # Include themed control sizes and reserve room for the vertical
+        # scrollbar. A narrower viewport clips the entire panel because
+        # horizontal scrolling is deliberately disabled.
+        panel.ensurePolished()
+        param_scroll.setFixedWidth(max(
+            280,
+            panel.minimumSizeHint().width()
+            + 2 * param_scroll.frameWidth()
+            + param_scroll.verticalScrollBar().sizeHint().width(),
+        ))
         root.addWidget(param_scroll, 0)
         root.addWidget(self._build_plot_area(), 1)
         self._update_axis_labels()
@@ -169,7 +179,7 @@ class Scan1DScanWindow(QMainWindow):
     def _build_param_panel(self) -> QWidget:
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(8)
 
         # ── Channel selection ────────────────────────────────────────────
@@ -289,16 +299,15 @@ class Scan1DScanWindow(QMainWindow):
         model_row.addWidget(self._fit_model_combo)
         fit_lay.addLayout(model_row)
 
-        range_row = QHBoxLayout()
-        range_row.addWidget(QLabel(tr("Fit range (pulse):")))
+        fit_lay.addWidget(QLabel("Fit range (pulse):"))
+        range_rows = QFormLayout()
         self._fit_min_spin = _no_wheel(QSpinBox())
         self._fit_min_spin.setRange(-2_000_000_000, 2_000_000_000)
-        range_row.addWidget(self._fit_min_spin)
-        range_row.addWidget(QLabel(tr("to")))
+        range_rows.addRow("From:", self._fit_min_spin)
         self._fit_max_spin = _no_wheel(QSpinBox())
         self._fit_max_spin.setRange(-2_000_000_000, 2_000_000_000)
-        range_row.addWidget(self._fit_max_spin)
-        fit_lay.addLayout(range_row)
+        range_rows.addRow("To:", self._fit_max_spin)
+        fit_lay.addLayout(range_rows)
         self._fit_min_spin.editingFinished.connect(self._on_fit_range_changed)
         self._fit_max_spin.editingFinished.connect(self._on_fit_range_changed)
 

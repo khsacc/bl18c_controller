@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..actions import (
+    AutofocusCh7Action,
     Action,
     AlignToReferenceAction,
     AllHeatersOffAction,
@@ -91,6 +92,7 @@ _DEVICE_OPS: dict[str, list[str]] = {
     ],
     "Interactive Camera": [
         "align_to_reference",
+        "autofocus_ch7",
         "start_following",
         "stop_following",
         "follow_sample_position",
@@ -112,6 +114,8 @@ _ALL_OPS: list[str] = [op for ops in _DEVICE_OPS.values() for op in ops] + ["tak
 
 
 def _action_to_device_op(action: Action) -> tuple[str, str] | None:
+    if isinstance(action, AutofocusCh7Action):
+        return ("Interactive Camera", "autofocus_ch7")
     if isinstance(action, StageAction):
         return ("Stage", action.operation)
     if isinstance(action, MicroscopeOutFpdInAction):
@@ -1451,6 +1455,48 @@ def _page_take_spectrum(
     return _Page(w, fill, build)
 
 
+def _page_autofocus_ch7() -> _Page:
+    w = QWidget()
+    form = QFormLayout(w)
+    defaults = AutofocusCh7Action()
+    controls = {
+        "range_um": _float_spin(0.2, 9999, defaults.range_um, dec=1),
+        "step_um": _float_spin(0.2, 9999, defaults.step_um, dec=1),
+        "speed": _combo("L", "M", "H", default=defaults.speed),
+        "method": _combo("laplacian", "tenengrad", default=defaults.method),
+        "n_frames": _int_spin(1, 10, defaults.n_frames),
+        "peak_method": _combo("highest", "gaussian", default=defaults.peak_method),
+    }
+    for label, control in zip(
+        ("Half-range (±µm):", "Step (µm):", "Ch7 speed:", "Sharpness metric:",
+         "Average frames:", "Peak selection:"), controls.values(),
+    ):
+        form.addRow(label, control)
+    note = QLabel("Focuses with microscope Ch7 only; sample Ch3/4/5 stay stationary. "
+                  "Stop sample following before this step. Ruby measurement retains "
+                  "its usual image alignment and registered-position moves.")
+    note.setWordWrap(True)
+    form.addRow(note)
+
+    def fill(a: AutofocusCh7Action):
+        for key, widget in controls.items():
+            value = getattr(a, key)
+            if isinstance(widget, QComboBox):
+                widget.setCurrentText(value)
+            else:
+                widget.setValue(value)
+
+    def build() -> AutofocusCh7Action | None:
+        values = {key: (widget.currentText() if isinstance(widget, QComboBox)
+                        else widget.value()) for key, widget in controls.items()}
+        try:
+            return AutofocusCh7Action.from_dict(values)
+        except ValueError:
+            return None
+
+    return _Page(w, fill, build)
+
+
 def _page_save_reference_image() -> _Page:
     w = QWidget()
     form = QFormLayout(w)
@@ -1663,6 +1709,7 @@ _PAGE_FACTORIES: dict[str, Callable[[], _Page]] = {
         lambda: _page_take_spectrum(compression=True, relative=True),
     "decompress_by_relative_pressure_using_ruby":
         lambda: _page_take_spectrum(decompression=True, relative=True),
+    "autofocus_ch7": _page_autofocus_ch7,
     "save_snapshot": _page_save_snapshot,
     "save_reference_image": _page_save_reference_image,
     "start_following": _page_start_following,
