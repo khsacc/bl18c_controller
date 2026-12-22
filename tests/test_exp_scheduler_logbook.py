@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Qt's Windows offscreen plugin has no system fonts for PDF text rendering.
+os.environ.setdefault("QT_QPA_PLATFORM", "windows" if os.name == "nt" else "offscreen")
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtPdf import QPdfDocument
 from PyQt6.QtGui import QImage, QColor
@@ -44,11 +45,13 @@ def text_of(blocks):
 class LogbookTests(unittest.TestCase):
     def book(self, op="take_spectrum", **action):
         book = Notebook("sample", {"global_spectrum": {"pressure_scale": "ruby_shen_2020",
+                         "temperature_correction_enabled": True, "temperature_scale": "ruby_yen_nicol_1992",
                          "api_key": "SECRET"}}, {"ch9_in": 1779, "ch6": 1, "ch7": 2, "ch8": 3},
                         started="2026-12-04T18:00:00")
         book.begin(0, {"type": op, **action}, {})
         book.steps[0]["started"] = book.started
         book.finish(0, "completed")
+        book.steps[0]["finished"] = book.started
         book.ended, book.outcome = "2026-12-04T19:00:00", "Sequence completed"
         return book
 
@@ -59,7 +62,7 @@ class LogbookTests(unittest.TestCase):
         book.record(0, "ruby", ruby="Ruby 1", peak_nm=694.325, r_squared=.998,
                     file=file, pressure=p, gas_pressure=1.1, gas_setpoint=1.0)
 
-    def test_ruby_columns_boxing_formula_and_pressure_bold(self):
+    def test_ruby_columns_shared_formula_and_pressure_bold(self):
         book = self.book()
         self.ruby(book)
         blocks = flat_blocks(logbook_blocks(book))
@@ -69,7 +72,8 @@ class LogbookTests(unittest.TestCase):
         self.assertEqual(table.rows[0][0], "Ruby 1")
         self.assertIn("Tcorr / K", table.headings)
         self.assertEqual(table.headings[table.pressure_column], "Psample / GPa")
-        self.assertEqual(table.rows[0][table.file_column], "spectrum")
+        self.assertNotIn("File", table.headings)
+        self.assertNotIn("spectrum", table.rows[0])
         text = text_of(blocks)
         self.assertIn("Pressure: Shen et al. 2020; Temperature correction: Yen and Nicol 1992", text)
         self.assertNotIn("Temperature used", text)
@@ -98,7 +102,8 @@ class LogbookTests(unittest.TestCase):
         self.assertEqual(table.headings[0], "Time")
         self.assertNotIn("Pgas,set / MPa", table.headings)
         self.assertEqual(table.rows[0][table.headings.index("Pgas / MPa")], "1.100")
-        self.assertEqual(table.rows[0][-1], "Not saved")
+        self.assertNotIn("File", table.headings)
+        self.assertNotIn("Not saved", table.rows[0])
         text = text_of(blocks)
         self.assertIn("Target Psample = 0.710 GPa", text)
         for unwanted in ("Target reached", "Mean Psample", "Accepted spectra", "increment", "limit"):
@@ -130,6 +135,69 @@ class LogbookTests(unittest.TestCase):
         self.assertNotIn(".tif", text)
         self.assertEqual([f.text for b in blocks if isinstance(b, Paragraph) for f in b.parts if f.boxed], ["scan.001"])
         self.assertNotIn("CH9", text)
+        self.assertIn("XRD scan.001  Exposure: 1 s; binning: 1×1", text)
+
+    def test_scales_only_in_header_unless_step_uses_an_override(self):
+        book = self.book()
+        self.ruby(book)
+        template = book.steps[0]["entries"][0]
+        for index in range(1, 4):
+            book.begin(index, {"type": "take_spectrum"}, {})
+            book.record(index, **{key: value for key, value in template.items() if key != "time"})
+            book.finish(index, "completed")
+            book.steps[-1].update(started=book.started, finished=book.started)
+        override = book.steps[2]["entries"][0]["pressure"]
+        override.update(pressure_scale="ruby_mao_1986", temperature_scale="ruby_ragan_1992")
+        blocks = logbook_blocks(book)
+        header = text_of(blocks[0].blocks)
+        self.assertIn("Pressure: Shen et al. 2020; Temperature correction: Yen and Nicol 1992", header)
+        text = text_of(blocks)
+        self.assertEqual(text.count("Shen et al. 2020"), 1)
+        self.assertEqual(text.count("Yen and Nicol 1992"), 1)
+        self.assertIn("Pressure: Mao et al. 1986; Temperature correction: Ragan et al. 1992",
+                      text_of(blocks[3].blocks))
+        self.assertNotIn("Pressure:", text_of(blocks[4].blocks))
+
+    def test_mean_pressure_error_preserves_shared_scale_uncertainty(self):
+        book = self.book()
+        for value in (1., 3.):
+            self.ruby(book)
+            book.steps[0]["entries"][-1]["pressure"].update(
+                pressure_gpa=value, pressure_err_peak_gpa=.03, pressure_err_scale_gpa=.04)
+        self.assertIn("Mean Psample = 2.000 ± 0.045 GPa (n = 2)", text_of(logbook_blocks(book)))
+        book.steps[0]["entries"][-1]["pressure"]["pressure_err_peak_gpa"] = None
+        self.assertIn("Mean Psample = 2.000 ± n/a GPa (n = 2)", text_of(logbook_blocks(book)))
+        book.steps[0]["entries"].pop()
+        self.assertIn("Mean Psample = 1.000 ± 0.050 GPa (n = 1)", text_of(logbook_blocks(book)))
+
+    def test_wait_only_has_start_time_and_renders_on_one_line(self):
+        from apps.exp_scheduler.logbook import _Pdf
+        book = self.book("wait", duration_s=60)
+        book.steps[0]["finished"] = "2026-12-05T00:00:30"
+        operation = logbook_blocks(book)[1]
+        self.assertEqual(operation.started, book.started)
+        self.assertEqual(operation.finished, "")
+        self.assertEqual(text_of(operation.blocks), "Wait: 1 min")
+        with tempfile.TemporaryDirectory() as directory:
+            pdf = _Pdf(Path(directory, "wait.pdf"), "wait")
+            pdf.operation(operation)
+            pdf.close()
+            self.assertLess(pdf.y, 30)
+
+    def test_widest_ruby_table_header_renders_on_one_line(self):
+        from apps.exp_scheduler.logbook import _Pdf
+        book = self.book("compress_by_relative_pressure_using_ruby")
+        self.ruby(book)
+        table = next(b for b in flat_blocks(logbook_blocks(book)) if isinstance(b, Table))
+        table.rows = []
+        with tempfile.TemporaryDirectory() as directory:
+            pdf = _Pdf(Path(directory, "header.pdf"), "header")
+            # Match the inset used for measurement tables within an operation.
+            pdf.left = 70
+            pdf.width = pdf.page_width - pdf.left
+            pdf.table(table)
+            pdf.close()
+            self.assertLess(pdf.y, 25)
 
     def test_movement_omitted_and_loop_values_resolved(self):
         book = self.book("move_absolute")
@@ -195,6 +263,8 @@ class LogbookTests(unittest.TestCase):
             self.assertEqual(doc.load(str(Path(directory,"sample_logbook.pdf"))),QPdfDocument.Error.None_)
             self.assertGreater(doc.pageCount(),1)
             texts=[doc.getAllText(i).text() for i in range(doc.pageCount())]
+            doc.close()
+            del doc
             self.assertTrue(all("Psample" in t for t in texts[:-1]))
             self.assertIn("Sequence completed",texts[-1])
             self.assertNotIn("global spectrum", "\n".join(texts))

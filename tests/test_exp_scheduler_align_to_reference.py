@@ -12,6 +12,8 @@ must not be used inside an open start_following session.
 from __future__ import annotations
 
 import ast
+import itertools
+import json
 import os
 import sys
 import tempfile
@@ -34,7 +36,7 @@ except ModuleNotFoundError:
 
 import cv2
 import numpy as np
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QCheckBox
 
 _app = QApplication.instance() or QApplication([])
 
@@ -49,7 +51,9 @@ from apps.exp_scheduler.dsl.parser import SequenceBuilder
 from apps.exp_scheduler.dsl.validator import ASTValidator
 from apps.exp_scheduler.runner import SequenceRunner
 from apps.exp_scheduler.sequence import Sequence
+from apps.exp_scheduler.ui.step_editor import _page_align_to_reference
 from apps.exp_scheduler.validator.pre_validator import PreValidator
+from apps.interactive_camera import gasket_follow
 
 from tests.exp_scheduler_fakes import FakeStageController
 
@@ -64,6 +68,8 @@ class AlignToReferenceSerialisationTests(unittest.TestCase):
             autofocus_enabled=False,
             autofocus_range_um=10.0,
             autofocus_steps=5,
+            move_ch4=False,
+            move_ch5=False,
         )
         dsl_text = original.to_dsl() + "\n"
         self.assertEqual(ASTValidator().validate(dsl_text), [])
@@ -73,6 +79,53 @@ class AlignToReferenceSerialisationTests(unittest.TestCase):
 
     def test_defaults_emit_bare_call(self):
         self.assertEqual(AlignToReferenceAction().to_dsl(), "align_to_reference()")
+
+    def test_channel_selections_survive_dsl_and_json(self):
+        for af, ch4, ch5 in itertools.product((False, True), repeat=3):
+            with self.subTest(ch3=af, ch4=ch4, ch5=ch5):
+                original = AlignToReferenceAction(
+                    autofocus_enabled=af, move_ch4=ch4, move_ch5=ch5,
+                )
+                text = original.to_dsl()
+                self.assertEqual(ASTValidator().validate(text), [])
+                self.assertEqual(SequenceBuilder().build(ast.parse(text)).actions[0], original)
+                self.assertEqual(action_from_dict(json.loads(json.dumps(original.to_dict()))),
+                                 original)
+
+    def test_older_json_keeps_xy_enabled_and_preserves_ch3_choice(self):
+        restored = action_from_dict({"type": "align_to_reference", "autofocus_enabled": False})
+        self.assertEqual(restored, AlignToReferenceAction(autofocus_enabled=False))
+
+
+class AlignToReferenceEditorTests(unittest.TestCase):
+    def test_channel_choices_preserve_hidden_overrides(self):
+        for af, ch4, ch5 in itertools.product((False, True), repeat=3):
+            with self.subTest(ch3=af, ch4=ch4, ch5=ch5):
+                original = AlignToReferenceAction(
+                    reference_path="ref.png", similarity_threshold=0.7,
+                    max_correction_per_step_um=3, camera_index=1,
+                    autofocus_range_um=10, autofocus_steps=5,
+                    autofocus_enabled=af, move_ch4=ch4, move_ch5=ch5,
+                )
+                page = _page_align_to_reference()
+                self.addCleanup(page.widget.close)
+                page.fill(original)
+                checkboxes = page.widget.findChildren(QCheckBox)
+                self.assertEqual([box.isChecked() for box in checkboxes], [af, ch4, ch5])
+                self.assertEqual(page.build(), original)
+                for box in checkboxes:
+                    box.toggle()
+                updated = page.build()
+                self.assertEqual(updated.autofocus_enabled, not af)
+                self.assertEqual(updated.move_ch4, not ch4)
+                self.assertEqual(updated.move_ch5, not ch5)
+                updated.autofocus_enabled, updated.move_ch4, updated.move_ch5 = af, ch4, ch5
+                self.assertEqual(updated, original)
+
+    def test_new_step_selects_all_channels(self):
+        page = _page_align_to_reference()
+        self.addCleanup(page.widget.close)
+        self.assertEqual(page.build(), AlignToReferenceAction())
 
 
 class AlignToReferenceRunnerTests(unittest.TestCase):
@@ -94,6 +147,11 @@ class AlignToReferenceRunnerTests(unittest.TestCase):
         ref_path = Path(self._tmp.name) / "ref.png"
         cv2.imwrite(str(ref_path), frame)
         self.ref_path = str(ref_path)
+        calibration = Path(self._tmp.name) / "calibration.json"
+        calibration.write_text(json.dumps({"matrix_inv": [[1, 0], [0, 1]]}), encoding="utf-8")
+        patcher = unittest.mock.patch("apps.exp_scheduler.runner._CALIBRATION_PATH", calibration)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
         # Fake an already-open camera session with a static, non-black frame.
         self.runner._camera_cap = object()
@@ -132,6 +190,84 @@ class AlignToReferenceRunnerTests(unittest.TestCase):
         )
         self.assertEqual(af_calls, [])
 
+    def test_similarity_retries_only_move_selected_channels(self):
+        for af, ch4, ch5 in itertools.product((False, True), repeat=3):
+            with self.subTest(ch3=af, ch4=ch4, ch5=ch5):
+                self.ctrl.calls.clear()
+                focus = unittest.mock.Mock()
+                with unittest.mock.patch.object(self.runner, "_compute_xy_shift", return_value=(50, 50)), \
+                     unittest.mock.patch.object(self.runner, "_compute_similarity", return_value=0.1), \
+                     unittest.mock.patch.object(self.runner, "_do_follow_autofocus", focus):
+                    self.runner._do_align_to_reference(AlignToReferenceAction(
+                        reference_path=self.ref_path, autofocus_enabled=af,
+                        move_ch4=ch4, move_ch5=ch5,
+                    ))
+                moves = [call[1] for call in self.ctrl.calls
+                         if call[0] in ("move_ch_relative", "move_ch_absolute")]
+                self.assertEqual(moves.count(4), 4 if ch4 else 0)
+                self.assertEqual(moves.count(5), 4 if ch5 else 0)
+                self.assertEqual(focus.call_count, int(af))
+                self.assertIsNone(self.runner._follow_thread)
+
+    def _gasket_config(self):
+        self.runner._global_follow.tracking_method = "gasket_beta"
+        self.runner._global_follow.xy_max_retries = 1
+        return unittest.mock.patch.object(self.runner, "_resolve_gasket_reference", return_value={
+            "tracking_method": "gasket_beta",
+            "reference_frame": self.runner._camera_current_frame,
+            "gasket_tolerance_um": 1.0,
+            "gasket_um_matrix": np.eye(2),
+            "gasket_reference_centre": (100., 100.),
+            "gasket_target_centre": (0., 0.),
+        })
+
+    def test_gasket_retries_never_move_unselected_channel_or_relax_tolerance(self):
+        from apps.exp_scheduler.runner import RunnerError
+        for af, ch4, ch5 in itertools.product((False, True), repeat=3):
+            with self.subTest(ch3=af, ch4=ch4, ch5=ch5):
+                self.ctrl.calls.clear()
+                focus = unittest.mock.Mock()
+                with self._gasket_config(), \
+                     unittest.mock.patch.object(self.runner, "_measure_gasket_average", return_value=(10., 10., 1.)), \
+                     unittest.mock.patch.object(self.runner, "_do_follow_autofocus", focus), \
+                     self.assertRaises(RunnerError) as caught:
+                    self.runner._do_align_to_reference(AlignToReferenceAction(
+                        reference_path=self.ref_path, autofocus_enabled=af,
+                        move_ch4=ch4, move_ch5=ch5,
+                    ))
+                self.assertEqual(caught.exception.code, gasket_follow.ALIGNMENT_FAILED)
+                moves = [call[1] for call in self.ctrl.calls if call[0] == "move_ch_relative"]
+                self.assertEqual(moves.count(4), 4 if ch4 else 0)
+                self.assertEqual(moves.count(5), 4 if ch5 else 0)
+                self.assertEqual(focus.call_count, int(af))
+
+    def test_gasket_recovery_obeys_selection_on_both_legs(self):
+        for af, ch4, ch5 in itertools.product((False, True), repeat=3):
+            with self.subTest(ch3=af, ch4=ch4, ch5=ch5):
+                self.ctrl.calls.clear()
+                focus = unittest.mock.Mock()
+                # Reacquired rim displacement matches the axes actually moved,
+                # allowing the return to succeed for every channel subset.
+                measure = unittest.mock.Mock(side_effect=[
+                    gasket_follow.GasketFollowError(gasket_follow.DETECTION_FAILED, "clipped rim"),
+                    (100. if ch4 else 0., 100. if ch5 else 0., 1.),
+                ])
+                with self._gasket_config(), \
+                     unittest.mock.patch.object(self.runner, "_measure_gasket_average", measure), \
+                     unittest.mock.patch.object(self.runner, "_gasket_target", return_value=(0., 0.)), \
+                     unittest.mock.patch.object(self.runner, "_do_follow_autofocus", focus):
+                    self.runner._do_align_to_reference(AlignToReferenceAction(
+                        reference_path=self.ref_path, autofocus_enabled=af,
+                        move_ch4=ch4, move_ch5=ch5,
+                    ))
+                moves = [(call[1], call[2]) for call in self.ctrl.calls
+                         if call[0] == "move_ch_relative"]
+                for channel, enabled in ((4, ch4), (5, ch5)):
+                    self.assertEqual([delta for ch, delta in moves if ch == channel],
+                                     [100, -100] if enabled else [])
+                self.assertEqual(focus.call_count, int(af))
+                self.assertEqual(measure.call_count, 2)
+
     def test_runs_after_an_earlier_stop_following(self):
         # stop_following() leaves _follow_stop_event set; the one-shot cycle
         # must not mistake that for a stop request and silently do nothing.
@@ -156,6 +292,12 @@ class AlignToReferenceRunnerTests(unittest.TestCase):
 
 
 class AlignToReferenceValidatorTests(unittest.TestCase):
+    def setUp(self):
+        # These tests exercise session pairing, without opening a physical camera.
+        self.enterContext(unittest.mock.patch(
+            "apps.exp_scheduler.validator.pre_validator.camera_follow.check_camera",
+        ))
+
     def test_inside_open_follow_session_is_an_error(self):
         sequence = Sequence(actions=[
             StartFollowingAction(),

@@ -1596,12 +1596,24 @@ def _page_follow_sample_position() -> _Page:
 def _page_align_to_reference() -> _Page:
     w = QWidget()
     form = QFormLayout(w)
-    chk_af = QCheckBox("Run Ch3 autofocus after XY correction")
+    chk_af = QCheckBox("Ch3: run autofocus after XY correction")
     chk_af.setChecked(True)
-    form.addRow(chk_af)
+    chk_ch4 = QCheckBox("Ch4: apply XY correction")
+    chk_ch4.setChecked(True)
+    chk_ch5 = QCheckBox("Ch5: apply XY correction")
+    chk_ch5.setChecked(True)
+    channels = QWidget()
+    channels_layout = QVBoxLayout(channels)
+    channels_layout.setContentsMargins(0, 0, 0, 0)
+    for checkbox in (chk_af, chk_ch4, chk_ch5):
+        channels_layout.addWidget(checkbox)
+    form.addRow("Channels to move:", channels)
     note = QLabel(
         "Aligns the sample to the reference image once (one follow correction "
-        "cycle) and proceeds to the next step. Other settings (reference "
+        "cycle) and proceeds to the next step. Unchecked channels are never "
+        "moved by this step, including during gasket detection recovery. "
+        "Alignment acceptance criteria still apply to the full image. "
+        "Other settings (reference "
         "image, threshold, autofocus range, …) are taken from Global Settings "
         "unless this step already has its own overrides (set via the Script "
         "tab) — editing here preserves them."
@@ -1613,10 +1625,15 @@ def _page_align_to_reference() -> _Page:
     def fill(a: AlignToReferenceAction) -> None:
         original[0] = a
         chk_af.setChecked(a.autofocus_enabled)
+        chk_ch4.setChecked(a.move_ch4)
+        chk_ch5.setChecked(a.move_ch5)
 
     def build() -> AlignToReferenceAction:
         base = original[0] if original[0] is not None else AlignToReferenceAction()
-        return dataclasses.replace(base, autofocus_enabled=chk_af.isChecked())
+        return dataclasses.replace(
+            base, autofocus_enabled=chk_af.isChecked(),
+            move_ch4=chk_ch4.isChecked(), move_ch5=chk_ch5.isChecked(),
+        )
 
     return _Page(w, fill, build)
 

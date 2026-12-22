@@ -1073,6 +1073,8 @@ def align_to_reference(
     autofocus_enabled: bool = True,
     autofocus_range_um: float | None = None,
     autofocus_steps: int | None = None,
+    move_ch4: bool = True,
+    move_ch5: bool = True,
 ) -> None:
     """Align the sample position to the reference image once (blocking).
 
@@ -1098,6 +1100,10 @@ def align_to_reference(
         Autofocus search range in micrometres. None uses the preset.
     autofocus_steps : int or None
         Number of autofocus search steps. None uses the preset.
+    move_ch4, move_ch5 : bool
+        Allow correction on each XY stage channel. False prevents movement
+        on that channel, including retries and gasket detection recovery.
+        Default True. Alignment acceptance criteria are unchanged.
 
     Notes
     -----

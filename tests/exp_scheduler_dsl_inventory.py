@@ -368,6 +368,7 @@ COMMAND_INVENTORY: tuple[CommandEntry, ...] = (
             "reference_path", "similarity_threshold",
             "max_correction_per_step_um", "camera_index",
             "autofocus_range_um", "autofocus_steps",
+            "move_ch4", "move_ch5",
         }),
         action_type=AlignToReferenceAction,
     ),

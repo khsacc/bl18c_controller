@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 
+from utils.pressure_mean import PressureReading, error_parts, mean_pressure
+
 from . import ruby_pressure
 from .run_files import run_filename
 
@@ -83,7 +85,6 @@ class Table:
     headings: list[str]
     rows: list[list[str]]
     pressure_column: int | None = None
-    file_column: int | None = None
 
 
 @dataclass
@@ -111,7 +112,15 @@ def _change(old, new, digits=3) -> str:
     return ((number(old, digits) + " → ") if old is not None else "") + number(new, digits)
 
 
-def _ruby_blocks(step: dict) -> list:
+def _ruby_scales(settings: dict) -> tuple[str, str]:
+    pressure = settings.get("pressure_scale_label") or ruby_pressure.pressure_scale_label(settings.get("pressure_scale", ""))
+    temperature = ""
+    if settings.get("temperature_correction_enabled"):
+        temperature = settings.get("temperature_scale_label") or ruby_pressure.temperature_scale_label(settings.get("temperature_scale", ""))
+    return pressure, temperature
+
+
+def _ruby_blocks(step: dict, default_scales: tuple[str, str]) -> list:
     action = step["action"]
     compression = "using_ruby" in action["type"]
     entries = [e for e in step["entries"] if e["kind"] == "ruby"]
@@ -137,7 +146,6 @@ def _ruby_blocks(step: dict) -> list:
     headings += ["R²"]
     if correction:
         headings += ["Tcorr / K"]
-    headings += ["File"]
     rows = []
     valid = []
     pressure_labels, temperature_labels = [], []
@@ -151,7 +159,7 @@ def _ruby_blocks(step: dict) -> list:
             measured = p.get("status") == "valid"
             value = number(p.get("pressure_gpa")) if measured else "n/a"
             if measured:
-                valid.append(p["pressure_gpa"])
+                valid.append(PressureReading(p["pressure_gpa"], *error_parts(p), p.get("pressure_scale", "")))
                 if p.get("pressure_err_gpa") is not None:
                     value += " ± " + number(p["pressure_err_gpa"])
             row += [value]
@@ -159,16 +167,15 @@ def _ruby_blocks(step: dict) -> list:
         if correction:
             row += [number(p.get("measured_temperature_k"), 2)
                     if p.get("temperature_correction_enabled") else "—"]
-        row += [filename(entry["file"], stem=True) if entry.get("file") else "Not saved"]
         rows.append(row)
-        label = p.get("pressure_scale_label") or ruby_pressure.pressure_scale_label(p.get("pressure_scale", ""))
-        if label and label not in pressure_labels:
+        label, temperature_label = _ruby_scales(p)
+        if label and label != default_scales[0] and label not in pressure_labels:
             pressure_labels.append(label)
-        if p.get("temperature_correction_enabled"):
-            label = p.get("temperature_scale_label") or ruby_pressure.temperature_scale_label(p.get("temperature_scale", ""))
-            if label and label not in temperature_labels:
+        if p and temperature_label != default_scales[1]:
+            label = temperature_label or "Off"
+            if label not in temperature_labels:
                 temperature_labels.append(label)
-    blocks.append(Table(headings, rows, pressure_column, len(headings) - 1))
+    blocks.append(Table(headings, rows, pressure_column))
     formula = []
     if pressure_labels:
         formula.append("Pressure: " + ", ".join(pressure_labels))
@@ -177,7 +184,8 @@ def _ruby_blocks(step: dict) -> list:
     if formula:
         blocks.append(paragraph("; ".join(formula)))
     if valid and not compression:
-        blocks.append(paragraph(f'Mean Psample = {sum(valid) / len(valid):.3f} GPa (n = {len(valid)})'))
+        mean = mean_pressure(valid)
+        blocks.append(paragraph(f'Mean Psample = {number(mean.mean_gpa)} ± {number(mean.err_gpa)} GPa (n = {mean.count})'))
     warnings = list(dict.fromkeys(e.get("pressure", {}).get("error", "") for e in entries
                                  if e.get("pressure", {}).get("status") != "valid"))
     for warning in filter(None, warnings):
@@ -204,6 +212,19 @@ def logbook_blocks(book: Notebook) -> list:
                    f'Ch{ch} = {pos.get(f"ch{ch}", "n/a")}' for ch in (6, 7, 8)))]
     if book.diamond_mm is not None:
         blocks.append(paragraph(f'Diamond thickness correction: {book.diamond_mm:g} mm'))
+    pressure_records = [e["pressure"] for step in book.steps for e in step["entries"]
+                        if e["kind"] == "ruby" and e.get("pressure")]
+    settings = book.settings.get("global_spectrum", {})
+    default_scales = _ruby_scales(settings if settings.get("pressure_scale") else
+                                  pressure_records[0] if pressure_records else {})
+    if pressure_records:
+        formula = []
+        if default_scales[0]:
+            formula.append("Pressure: " + default_scales[0])
+        if default_scales[1]:
+            formula.append("Temperature correction: " + default_scales[1])
+        if formula:
+            blocks.append(paragraph("; ".join(formula)))
     blocks = [Operation(book.started, "", blocks)]
     date = book.started[:10]
     for step in book.steps:
@@ -217,18 +238,18 @@ def logbook_blocks(book: Notebook) -> list:
             blocks.append(Operation("", "", [paragraph("Date: " + date)]))
         first_block = len(blocks)
         if op == "take_spectrum" or "using_ruby" in op:
-            blocks.extend(_ruby_blocks(step))
+            blocks.extend(_ruby_blocks(step, default_scales))
         elif op == "take_xrd":
             for e in entries:
                 if e["kind"] != "xrd":
                     continue
                 parts = [Fragment("XRD "),
                          Fragment(filename(e["file"], stem=True), boxed=True) if e["file"] else Fragment("Image not saved")]
-                blocks.append(Paragraph(parts))
                 detail = f'Exposure: {e["exposure_ms"] / 1000:g} s; binning: {e["binning"]}'
+                parts.append(Fragment("  " + detail))
+                blocks.append(Paragraph(parts))
                 if e["oscillate"]:
-                    detail += f'; oscillation: {e["osc_a"]:g}° ↔ {e["osc_b"]:g}°'
-                blocks.append(paragraph(detail))
+                    blocks.append(paragraph(f'Oscillation: {e["osc_a"]:g}° ↔ {e["osc_b"]:g}°'))
                 start, end = e["start"], e["end"]
                 coordinates = "; ".join(f'CH{ch} = {start[f"Ch{ch}_pulse"]}'
                                         for ch in (3, 4, 5) if start.get(f"Ch{ch}_pulse") is not None)
@@ -299,10 +320,10 @@ def logbook_blocks(book: Notebook) -> list:
         if step["status"] != "completed":
             blocks.append(paragraph(f'{op}: {step["status"]}.'))
         contents = blocks[first_block:]
-        if step["finished"] and step["finished"][:10] != step["started"][:10]:
+        if op != "wait" and step["finished"] and step["finished"][:10] != step["started"][:10]:
             contents.append(paragraph("Finished on " + step["finished"][:10]))
         if contents:
-            blocks[first_block:] = [Operation(step["started"], step["finished"], contents)]
+            blocks[first_block:] = [Operation(step["started"], "" if op == "wait" else step["finished"], contents)]
     blocks.append(Operation(book.ended, "", [paragraph(f'{book.outcome or "Sequence outcome unavailable"}.')]))
     return blocks
 
@@ -420,21 +441,25 @@ class _Pdf:
 
     def table(self, block: Table):
         from PyQt6.QtCore import QRectF, Qt
-        from PyQt6.QtGui import QFont, QTextDocument, QTextOption
-        import html
-        # Give long, Windows-compatible spectrum stems most of the remaining width.
-        fixed = []
+        from PyQt6.QtGui import QFont, QFontMetricsF, QTextDocument, QTextOption
+        header_font = QFont("Arial")
+        header_font.setPixelSize(8)
+        header_font.setBold(True)
+        metrics = QFontMetricsF(header_font, self.writer)
+        widths = []
         for heading in block.headings:
-            fixed.append({"Time": 45, "Ruby": 45,
-                          "Pgas / MPa": 42, "R1 / nm": 46, "Psample / GPa": 68,
-                          "R²": 34, "Tcorr / K": 43}.get(heading, 0))
-        fixed[-1] = self.width - sum(fixed)
-        widths = fixed
+            minimum = {"Time": 45, "Ruby": 45, "Pgas / MPa": 52, "R1 / nm": 46,
+                       "Psample / GPa": 90, "R²": 34, "Tcorr / K": 48}.get(heading, 0)
+            widths.append(max(minimum, metrics.horizontalAdvance(heading) + 10))
+        spare = self.width - sum(widths)
+        widths = ([width + spare / len(widths) for width in widths] if spare >= 0 else
+                  [width * self.width / sum(widths) for width in widths])
 
         def row(cells, header=False):
             docs = []
             for index, cell in enumerate(cells):
                 doc = QTextDocument()
+                doc.documentLayout().setPaintDevice(self.writer)
                 font = QFont("Arial")
                 font.setPixelSize(8)
                 font.setBold(header or index == block.pressure_column)
@@ -444,7 +469,7 @@ class _Pdf:
                 doc.setDefaultTextOption(option)
                 doc.setDocumentMargin(0)
                 doc.setTextWidth(widths[index] - 8)
-                doc.setHtml(html.escape(cell).replace(" / ", "<br/>/ ") if header else html.escape(cell))
+                doc.setPlainText(cell)
                 docs.append(doc)
             height = max(d.size().height() for d in docs) + 8
             if self.y + height > self.height - 22:
@@ -456,8 +481,6 @@ class _Pdf:
                 rect = QRectF(x, self.y, widths[index], height)
                 if header:
                     self.painter.fillRect(rect, Qt.GlobalColor.lightGray)
-                if index == block.file_column and not header and cells[index] != "Not saved":
-                    self.painter.drawRect(QRectF(x + 2, self.y + 2, widths[index] - 4, height - 4))
                 self.painter.save()
                 self.painter.translate(x + 4, self.y + 4)
                 doc.drawContents(self.painter)

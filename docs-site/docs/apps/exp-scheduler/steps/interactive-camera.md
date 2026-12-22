@@ -13,7 +13,25 @@ Add steps → Interactive Camera の Operation は、以下の順に表示され
 
 | 設定項目 | 内容 |
 |---|---|
-| Run Ch3 autofocus after XY correction | チェックすると、XY 補正の後に Ch3 のオートフォーカスを行います（既定でオン） |
+| Ch3: run autofocus after XY correction | Ch3 のオートフォーカスを有効にします。通常は XY 補正後、ガスケット検出失敗時の復旧では参照位置付近で行います。外すと、このステップでは Ch3 を一度も動かしません |
+| Ch4: apply XY correction | Ch4 の位置補正を有効にします |
+| Ch5: apply XY correction | Ch5 の位置補正を有効にします |
+
+**Channels to move** で動かす軸を個別に選択します。既定はすべてオンです。
+未選択の軸には、再補正やガスケット検出失敗時の復旧でも移動命令を送りません。
+選択内容はシーケンスに保存され、編集時にも保持されます。以前のシーケンスは
+Ch4・Ch5 とも有効のまま読み込みます。
+
+画像全体の類似度・ガスケットの許容範囲の判定基準は変わりません。未選択軸に
+ずれが残る場合は補正を完了できないことがあり、ガスケット方式では許容範囲外のままなら
+エラー終了します。すべて外すと、ステージを動かさず画像の測定・判定を行います。
+この選択は当該ステップだけに適用され、他のステップやシーケンス終了時の初期位置復帰には影響しません。
+
+Script では、例えば Ch5 だけを動かす場合に次のように指定します。
+
+```python
+align_to_reference(autofocus_enabled=False, move_ch4=False, move_ch5=True)
+```
 
 その他の条件は Global settings の値を使います。start_following と stop_following の間では使えません。
 

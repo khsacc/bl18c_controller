@@ -1267,9 +1267,17 @@ class AlignToReferenceAction(Action):
     autofocus_enabled: bool = True
     autofocus_range_um: float | None = None       # None → use GlobalFollowSettings
     autofocus_steps: int | None = None            # None → use GlobalFollowSettings
+    move_ch4: bool = True
+    move_ch5: bool = True
 
     def describe(self) -> str:
-        return "Align to reference" + (" + AF" if self.autofocus_enabled else "")
+        label = "Align to reference" + (" + AF" if self.autofocus_enabled else "")
+        if not self.move_ch4 or not self.move_ch5:
+            channels = (["Ch3"] if self.autofocus_enabled else [])
+            channels += [f"Ch{ch}" for ch, enabled in ((4, self.move_ch4), (5, self.move_ch5))
+                         if enabled]
+            label += f" ({', '.join(channels) or 'no channels'})"
+        return label
 
     def to_dict(self) -> dict:
         return {
@@ -1281,6 +1289,8 @@ class AlignToReferenceAction(Action):
             "autofocus_enabled": self.autofocus_enabled,
             "autofocus_range_um": self.autofocus_range_um,
             "autofocus_steps": self.autofocus_steps,
+            "move_ch4": self.move_ch4,
+            "move_ch5": self.move_ch5,
         }
 
     def to_dsl(self) -> str:
@@ -1300,6 +1310,10 @@ class AlignToReferenceAction(Action):
             parts.append(f"autofocus_range_um={self.autofocus_range_um}")
         if self.autofocus_steps is not None:
             parts.append(f"autofocus_steps={self.autofocus_steps}")
+        if not self.move_ch4:
+            parts.append("move_ch4=False")
+        if not self.move_ch5:
+            parts.append("move_ch5=False")
         return f"align_to_reference({', '.join(parts)})"
 
     @classmethod
@@ -1314,6 +1328,8 @@ class AlignToReferenceAction(Action):
             autofocus_enabled=bool(d.get("autofocus_enabled", True)),
             autofocus_range_um=float(raw_range) if raw_range is not None else None,
             autofocus_steps=int(raw_steps) if raw_steps is not None else None,
+            move_ch4=bool(d.get("move_ch4", True)),
+            move_ch5=bool(d.get("move_ch5", True)),
         )
 
 

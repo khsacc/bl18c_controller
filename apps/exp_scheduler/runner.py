@@ -4500,11 +4500,14 @@ class SequenceRunner(QThread):
         elif gf.tracking_method != "similarity":
             raise RuntimeError(f"Unknown follow tracking method: {gf.tracking_method}")
 
+        move_ch4 = not isinstance(action, AlignToReferenceAction) or action.move_ch4
+        move_ch5 = not isinstance(action, AlignToReferenceAction) or action.move_ch5
         return {
             **gasket_cfg,
             "similarity_threshold": similarity_threshold,
-            "lim4": max(0, int(max_ch4_um / PULSE_SCALE[4])),
-            "lim5": max(0, int(max_ch5_um / PULSE_SCALE[5])),
+            # Zero limits also apply to retries and both gasket recovery legs.
+            "lim4": max(0, int(max_ch4_um / PULSE_SCALE[4])) if move_ch4 else 0,
+            "lim5": max(0, int(max_ch5_um / PULSE_SCALE[5])) if move_ch5 else 0,
             "xy_max_retries": gf.xy_max_retries,
             "af_enabled": action.autofocus_enabled,
             "af_range_um": af_range_um,

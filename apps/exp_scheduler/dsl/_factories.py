@@ -405,6 +405,8 @@ def align_to_reference(kw: dict) -> AlignToReferenceAction:
         max_correction_per_step_um=kw["max_correction_per_step_um"],
         camera_index=int(kw["camera_index"]),
         autofocus_enabled=bool(kw["autofocus_enabled"]),
+        move_ch4=bool(kw["move_ch4"]),
+        move_ch5=bool(kw["move_ch5"]),
         autofocus_range_um=(
             float(autofocus_range_um) if autofocus_range_um is not None else None
         ),
